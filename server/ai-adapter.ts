@@ -7,6 +7,7 @@ export interface CoachContext {
   artifact: string;
   rationale: string;
   aiContribution: string;
+  evidence: string;
   rubric: string[];
 }
 
@@ -86,6 +87,7 @@ export async function runCoach(request: CoachRequest): Promise<CoachResponse> {
     `成果：${request.context.artifact || "未提交"}`,
     `决策依据：${request.context.rationale || "未提交"}`,
     `AI 贡献：${request.context.aiContribution || "未提交"}`,
+    `关联证据：${request.context.evidence || "未提交"}`,
     `Rubric：${request.context.rubric.join("；")}`,
   ].join("\n\n");
 

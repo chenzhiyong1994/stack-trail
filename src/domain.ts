@@ -10,8 +10,10 @@ export const abilityDimensions = [
 
 export type AbilityDimension = (typeof abilityDimensions)[number];
 export type GateId = "topic" | "solution" | "demo" | "release";
-export type ViewId = "home" | "warmup" | "project" | "ability" | "portfolio" | "tuning";
+export type ViewId = "home" | "warmup" | "project" | "evidence" | "ability" | "portfolio" | "tuning";
 export type ReviewStatus = "pending" | "pass" | "revise";
+export type TaskStatus = "todo" | "doing" | "review" | "done";
+export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "test";
 
 export interface Diagnosis {
   careerStage: string;
@@ -27,13 +29,24 @@ export interface Profile {
   diagnosis: Diagnosis;
 }
 
-export interface Submission {
+export interface SubmissionSnapshot {
   artifact: string;
   rationale: string;
   aiContribution: string;
   evidence: string;
   reflection: string;
+}
+
+export interface SubmissionVersion extends SubmissionSnapshot {
+  id: string;
+  version: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface Submission extends SubmissionSnapshot {
   updatedAt?: string;
+  versions: SubmissionVersion[];
 }
 
 export interface RubricResult {
@@ -53,6 +66,20 @@ export interface WarmupDay {
   completed: boolean;
 }
 
+export interface ProjectTask {
+  id: string;
+  title: string;
+  objective: string;
+  durationMinutes: number;
+  inputs: string[];
+  steps: string[];
+  deliverables: string[];
+  commonMistakes: string[];
+  rubric: string[];
+  status: TaskStatus;
+  submission: Submission;
+}
+
 export interface Gate {
   id: GateId;
   title: string;
@@ -60,17 +87,72 @@ export interface Gate {
   duration: string;
   rubric: string[];
   abilities: AbilityDimension[];
+  tasks: ProjectTask[];
+  activeTaskId: string;
   submission: Submission;
   results: RubricResult[];
   status: ReviewStatus;
   passedAt?: string;
 }
 
+export interface ProjectPlan {
+  targetUser: string;
+  targetOutcome: string;
+  startDate: string;
+  durationWeeks: number;
+  weeklyHours: number;
+  constraints: string;
+  nonGoals: string;
+  successSignal: string;
+}
+
+export interface EvidenceItem {
+  id: string;
+  title: string;
+  type: EvidenceType;
+  url: string;
+  note: string;
+  source: string;
+  linkedGateId: GateId;
+  linkedTaskId: string;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface DecisionRecord {
+  id: string;
+  gateId: GateId;
+  taskId: string;
+  question: string;
+  options: string;
+  choice: string;
+  rationale: string;
+  evidenceIds: string[];
+  aiLogId?: string;
+  createdAt: string;
+}
+
+export interface WeeklyReview {
+  id: string;
+  week: number;
+  accomplished: string;
+  blocker: string;
+  nextFocus: string;
+  createdAt: string;
+}
+
 export interface MainProject {
+  id: string;
   title: string;
   summary: string;
   createdAt: string;
+  updatedAt: string;
+  status: "active" | "paused" | "completed";
+  plan: ProjectPlan;
   gates: Record<GateId, Gate>;
+  evidence: EvidenceItem[];
+  decisions: DecisionRecord[];
+  weeklyReviews: WeeklyReview[];
   portfolioIntro: string;
   published: boolean;
 }
@@ -79,9 +161,15 @@ export interface CoachLog {
   id: string;
   mode: "question" | "example" | "rubric" | "next";
   stage: string;
+  taskId?: string;
   content: string;
   source: "model" | "fallback";
+  model?: string;
+  latencyMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
   helpful?: boolean;
+  adopted?: boolean;
   createdAt: string;
 }
 
@@ -97,7 +185,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 1;
+  schemaVersion: 2;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -105,17 +193,41 @@ export interface AppState {
   tuningIssues: TuningIssue[];
 }
 
+export interface CreateProjectInput {
+  title: string;
+  summary: string;
+  plan: ProjectPlan;
+}
+
+export const gateOrder: GateId[] = ["topic", "solution", "demo", "release"];
+
 export const emptySubmission = (): Submission => ({
   artifact: "",
   rationale: "",
   aiContribution: "",
   evidence: "",
   reflection: "",
+  versions: [],
 });
 
-export const gateOrder: GateId[] = ["topic", "solution", "demo", "release"];
+type TaskBlueprint = Omit<ProjectTask, "status" | "submission">;
+type GateBlueprint = Omit<Gate, "tasks" | "activeTaskId" | "submission" | "results" | "status"> & {
+  tasks: TaskBlueprint[];
+};
 
-const gateBlueprints: Array<Omit<Gate, "submission" | "results" | "status">> = [
+const task = (
+  id: string,
+  title: string,
+  objective: string,
+  durationMinutes: number,
+  deliverables: string[],
+  rubric: string[],
+  inputs: string[],
+  steps: string[],
+  commonMistakes: string[],
+): TaskBlueprint => ({ id, title, objective, durationMinutes, deliverables, rubric, inputs, steps, commonMistakes });
+
+export const gateBlueprints: GateBlueprint[] = [
   {
     id: "topic",
     title: "选题关",
@@ -123,6 +235,12 @@ const gateBlueprints: Array<Omit<Gate, "submission" | "results" | "status">> = [
     duration: "第 1 周",
     rubric: ["目标用户具体", "场景可观察", "至少 3 份独立问题证据", "当前替代方案清楚", "目标结果不是上线功能"],
     abilities: ["问题发现", "AI 协作"],
+    tasks: [
+      task("topic-user", "圈定目标用户", "把“所有人”收敛为一类可以实际接触、具有共同特征的用户。", 45, ["用户定义", "筛选条件"], ["用户边界具体", "能够找到真实对象"], ["已有行业经验", "可能接触的用户"], ["列出三个候选人群", "选择最容易接触的一类", "写出包含与排除条件"], ["只写人口属性", "选择无法接触的人群"]),
+      task("topic-scene", "还原问题场景", "描述问题发生的具体时间、环境和现有工作流程。", 60, ["场景叙事", "现有流程"], ["场景可观察", "问题不是抽象感受"], ["用户定义", "访谈或观察记录"], ["写下问题发生前后", "标记用户当前动作", "指出成本和断点"], ["从解决方案倒推问题", "只写一句痛点"]),
+      task("topic-evidence", "收集问题证据", "获得至少三份相互独立的证据，其中至少一份来自第一手访谈或观察。", 90, ["证据清单", "第一手记录"], ["至少 3 份独立证据", "证据可定位"], ["访谈对象", "数据或行为记录"], ["编号记录每份证据", "区分事实和推断", "记录冲突证据"], ["把自己的判断当证据", "只收集认同意见"]),
+      task("topic-challenge", "形成项目挑战书", "把用户、场景、证据、替代方案和目标结果压缩为一页挑战书。", 60, ["项目挑战书", "关键假设"], ["目标结果可观察", "不把上线功能当结果"], ["前三项任务成果"], ["整理事实", "写明替代方案", "定义希望改变的行为", "列出尚未验证假设"], ["承诺无法验证的宏大结果", "跳过替代方案"]),
+    ],
   },
   {
     id: "solution",
@@ -131,6 +249,12 @@ const gateBlueprints: Array<Omit<Gate, "submission" | "results" | "status">> = [
     duration: "第 2–3 周",
     rubric: ["价值主张清楚", "核心流程无断点", "MVP 与不做范围明确", "关键页面覆盖流程", "至少 1 名目标用户完成早期走查"],
     abilities: ["产品方案", "体验设计", "AI 协作"],
+    tasks: [
+      task("solution-value", "定义价值主张", "用一句话说明为谁、在什么场景解决什么问题、带来什么变化。", 45, ["价值主张", "方案原则"], ["对象和结果清晰", "不以技术作为价值"], ["项目挑战书"], ["列出三种表达", "用用户语言重写", "选择最可验证的一版"], ["堆叠功能", "使用空泛的效率提升"]),
+      task("solution-flow", "设计核心流程", "设计用户从进入产品到获得核心价值的最短路径。", 90, ["核心流程", "关键状态"], ["主路径无断点", "每一步服务核心价值"], ["价值主张", "现有流程"], ["画出起点和终点", "补齐输入与输出", "标记异常和空状态"], ["把页面列表当流程", "忽略第一次使用"]),
+      task("solution-scope", "切定 MVP 范围", "只保留能跑通核心流程的能力，并明确列出不做范围。", 60, ["MVP 清单", "非目标清单"], ["功能直接服务核心流程", "剩余时间可独立交付"], ["核心流程", "项目时间约束"], ["逐项解释必要性", "删除装饰性功能", "估算实现顺序"], ["为完整感不断加功能", "不给非目标"]),
+      task("solution-prototype", "完成页面方案与走查", "用关键页面或可点击原型让目标用户完成一次方案走查。", 120, ["页面流程", "走查记录", "修改说明"], ["关键页面覆盖主路径", "至少 1 名目标用户反馈"], ["核心流程", "MVP 范围"], ["搭建关键页面", "给出真实任务", "观察而非讲解", "记录并处理一个问题"], ["只问喜不喜欢", "走查后不修改"]),
+    ],
   },
   {
     id: "demo",
@@ -139,6 +263,12 @@ const gateBlueprints: Array<Omit<Gate, "submission" | "results" | "status">> = [
     duration: "第 4–5 周",
     rubric: ["公开地址可访问", "核心闭环可运行", "数据可连续使用", "无已知阻断问题", "陌生用户可独立操作", "人机责任记录清楚"],
     abilities: ["体验设计", "Demo 开发", "AI 协作"],
+    tasks: [
+      task("demo-plan", "制定构建计划", "把核心流程拆成可独立验收的实现切片。", 45, ["构建清单", "验收顺序"], ["优先核心路径", "每项有完成定义"], ["MVP 范围", "页面流程"], ["按用户路径排序", "拆分最小切片", "为每项写验收条件"], ["按技术模块排序", "没有验收条件"]),
+      task("demo-build", "完成可运行闭环", "交付可以从输入走到结果、并保留核心数据的真实产品。", 180, ["Demo 地址", "核心流程记录"], ["主路径可运行", "数据在后续步骤可使用"], ["构建计划", "外部开发工具"], ["先跑通数据", "逐步补页面状态", "在新浏览器执行冒烟测试"], ["只做静态界面", "用演示视频代替可操作产品"]),
+      task("demo-qa", "清理阻断问题", "记录并解决所有会阻止核心任务完成的缺陷。", 90, ["测试清单", "缺陷处理记录"], ["无已知阻断缺陷", "异常状态有明确反馈"], ["可运行 Demo", "核心任务脚本"], ["从空状态测试", "测试刷新和失败", "记录严重度", "修复后回归"], ["只测正常路径", "口头解释缺陷"]),
+      task("demo-usability", "完成独立操作测试", "让一名未参与开发的用户不经讲解完成核心任务。", 60, ["可用性记录", "AI 使用与验收记录"], ["用户可独立完成", "人机责任清楚"], ["测试任务", "可运行 Demo"], ["说明目标不讲步骤", "记录卡点和行为", "复盘 AI 生成与人工验收"], ["边测试边指导", "只记录主观评价"]),
+    ],
   },
   {
     id: "release",
@@ -147,22 +277,59 @@ const gateBlueprints: Array<Omit<Gate, "submission" | "results" | "status">> = [
     duration: "第 6–8 周",
     rubric: ["至少 3 名目标用户真实测试", "记录行为而非只记评价", "反馈有取舍依据", "完成一次证据触发的实质修改", "验证与限制表达诚实", "作品集完整", "Demo 与作品集均可访问"],
     abilities: ["用户验证", "成果表达", "AI 协作"],
+    tasks: [
+      task("release-plan", "设计验证任务", "定义目标用户要完成的真实任务和需要观察的行为。", 60, ["测试计划", "观察指标"], ["任务代表核心价值", "指标关注行为"], ["Demo", "价值主张"], ["写出成功条件", "准备记录模板", "定义不干预规则"], ["只问满意度", "测试任务太宽泛"]),
+      task("release-test", "完成真实用户测试", "让至少三名目标用户独立使用并记录完整行为。", 120, ["三份测试记录", "行为证据"], ["至少 3 名目标用户", "记录完成情况和障碍"], ["测试计划", "目标用户"], ["逐人完成测试", "记录原话与行为", "区分事实和解释"], ["只收集问卷", "合并不同用户记录"]),
+      task("release-iterate", "排序问题并迭代", "根据验证证据完成至少一次实质修改，并记录不处理项。", 90, ["问题优先级", "修改前后对比"], ["修改由证据触发", "取舍依据清楚"], ["测试记录", "项目约束"], ["合并相似问题", "判断影响与成本", "选择一个关键修改", "回归验证"], ["见反馈就全改", "只改视觉细节"]),
+      task("release-story", "完成发布与复盘", "诚实表达问题、方案、结果、个人与 AI 贡献，并生成作品集。", 120, ["验证结论", "作品集", "项目复盘"], ["区分事实和假设", "Demo 与作品集可访问"], ["全部过程成果", "修改记录"], ["整理项目叙事", "标注已验证与限制", "说明个人和 AI 贡献", "总结迁移建议"], ["夸大结果", "隐藏失败和限制"]),
+    ],
   },
 ];
 
-export function createProject(title: string, summary: string): MainProject {
-  const gates = Object.fromEntries(
-    gateBlueprints.map((gate) => [
-      gate.id,
-      { ...gate, submission: emptySubmission(), results: [], status: "pending" as const },
-    ]),
-  ) as unknown as Record<GateId, Gate>;
+const createTask = (blueprint: TaskBlueprint): ProjectTask => ({
+  ...blueprint,
+  status: "todo",
+  submission: emptySubmission(),
+});
+
+const createGate = (blueprint: GateBlueprint): Gate => ({
+  ...blueprint,
+  tasks: blueprint.tasks.map(createTask),
+  activeTaskId: blueprint.tasks[0].id,
+  submission: emptySubmission(),
+  results: [],
+  status: "pending",
+});
+
+export function defaultProjectPlan(): ProjectPlan {
+  return {
+    targetUser: "",
+    targetOutcome: "",
+    startDate: new Date().toISOString().slice(0, 10),
+    durationWeeks: 8,
+    weeklyHours: 8,
+    constraints: "",
+    nonGoals: "",
+    successSignal: "",
+  };
+}
+
+export function createProject(input: CreateProjectInput): MainProject {
+  const gates = Object.fromEntries(gateBlueprints.map((blueprint) => [blueprint.id, createGate(blueprint)])) as Record<GateId, Gate>;
+  gates.topic.tasks[0].status = "doing";
 
   return {
-    title,
-    summary,
+    id: crypto.randomUUID(),
+    title: input.title,
+    summary: input.summary,
     createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: "active",
+    plan: input.plan,
     gates,
+    evidence: [],
+    decisions: [],
+    weeklyReviews: [],
     portfolioIntro: "",
     published: false,
   };
@@ -170,7 +337,7 @@ export function createProject(title: string, summary: string): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     profile: null,
     warmup: [
       {
@@ -204,41 +371,102 @@ export function createInitialState(): AppState {
   };
 }
 
-export function reviewSubmission(submission: Submission, rubric: string[]): RubricResult[] {
+export function snapshotSubmission(submission: Submission, note = "阶段版本"): SubmissionVersion {
+  return {
+    id: crypto.randomUUID(),
+    version: submission.versions.length + 1,
+    note,
+    artifact: submission.artifact,
+    rationale: submission.rationale,
+    aiContribution: submission.aiContribution,
+    evidence: submission.evidence,
+    reflection: submission.reflection,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function reviewSubmission(submission: Submission, rubric: string[], linkedEvidenceCount = 0): RubricResult[] {
   const hasArtifact = submission.artifact.trim().length >= 80;
-  const hasEvidence = submission.evidence.trim().length >= 20;
+  const hasEvidence = submission.evidence.trim().length >= 20 || linkedEvidenceCount > 0;
   const hasRationale = submission.rationale.trim().length >= 30;
   const hasAiBoundary = submission.aiContribution.trim().length >= 15;
-  const ready = hasArtifact && hasEvidence && hasRationale && hasAiBoundary;
 
-  return rubric.map((item, index) => {
-    const itemReady = ready && submission.artifact.length >= 80 + index * 10;
+  return rubric.map((item) => {
+    const requiredEvidenceCount = item.includes("至少 3") ? 3 : item.includes("至少 1") ? 1 : 0;
+    const countReady = requiredEvidenceCount === 0 || linkedEvidenceCount >= requiredEvidenceCount;
+    const ready = hasArtifact && hasEvidence && hasRationale && hasAiBoundary && countReady;
+    const evidenceDescription = hasEvidence
+      ? submission.evidence || `已关联 ${linkedEvidenceCount} 条独立证据`
+      : "尚未提供可定位证据";
+    const next = !countReady
+      ? `当前关联 ${linkedEvidenceCount} 条结构化证据；该项至少需要 ${requiredEvidenceCount} 条。`
+      : "补充成果正文、决策依据、人机分工和至少一条可定位证据。";
+
     return {
       item,
-      status: itemReady ? "pass" : "revise",
-      reason: itemReady
+      status: ready ? "pass" : "revise",
+      reason: ready
         ? "材料完整性达到预检要求；请确认引用内容真实且可回溯。"
         : "当前材料不足以对该项作出有证据的通过判断。",
-      evidence: hasEvidence ? submission.evidence : "尚未提供可定位证据",
-      next: itemReady ? "保留证据并完成关卡复盘。" : "补充可定位的用户记录、链接、截图说明或版本差异。",
+      evidence: evidenceDescription,
+      next: ready ? "保留证据并完成关卡复盘。" : next,
     };
   });
+}
+
+export function getTaskCompletion(project: MainProject): { done: number; total: number; percent: number } {
+  const tasks = gateOrder.flatMap((id) => project.gates[id].tasks);
+  const done = tasks.filter((item) => item.status === "done").length;
+  return { done, total: tasks.length, percent: tasks.length ? Math.round((done / tasks.length) * 100) : 0 };
+}
+
+export function getCurrentTask(project: MainProject): { gate: Gate; task: ProjectTask } {
+  for (const gateId of gateOrder) {
+    const gate = project.gates[gateId];
+    const active = gate.tasks.find((item) => item.status === "doing" || item.status === "review");
+    if (active) return { gate, task: active };
+    const todo = gate.tasks.find((item) => item.status === "todo");
+    if (todo) return { gate, task: todo };
+  }
+  const gate = project.gates.release;
+  return { gate, task: gate.tasks[gate.tasks.length - 1] };
+}
+
+export function getProjectWeek(project: MainProject, now = new Date()): number {
+  const start = new Date(`${project.plan.startDate}T00:00:00`);
+  const elapsed = Math.max(0, now.getTime() - start.getTime());
+  return Math.min(project.plan.durationWeeks, Math.floor(elapsed / 604_800_000) + 1);
 }
 
 export function getProgress(state: AppState): number {
   if (!state.profile) return 0;
   const warmup = state.warmup.filter((day) => day.completed).length;
-  const gates = state.project ? gateOrder.filter((id) => state.project?.gates[id].status === "pass").length : 0;
-  return Math.round(((1 + warmup + gates) / 8) * 100);
+  const projectProgress = state.project ? getTaskCompletion(state.project).percent : 0;
+  return Math.min(100, Math.round(12.5 + warmup * 8.5 + projectProgress * 0.62));
 }
 
 export function getNextAction(state: AppState): { label: string; detail: string; view: ViewId } {
   if (!state.profile) return { label: "完成能力诊断", detail: "先建立基线，约 8 分钟。", view: "home" };
   const warmup = state.warmup.find((day) => !day.completed);
   if (warmup) return { label: `完成热身 Day ${warmup.id}`, detail: warmup.objective, view: "warmup" };
-  if (!state.project) return { label: "创建个人主项目", detail: "写下一个真实、具体的问题。", view: "project" };
-  const gate = gateOrder.map((id) => state.project?.gates[id]).find((item) => item?.status !== "pass");
-  if (gate) return { label: `推进${gate.title}`, detail: gate.question, view: "project" };
+  if (!state.project) return { label: "创建个人主项目", detail: "设定目标、周期和成功信号。", view: "project" };
+  const current = getCurrentTask(state.project);
+  if (current.task.status !== "done") return { label: current.task.title, detail: `${current.gate.title} · 预计 ${current.task.durationMinutes} 分钟`, view: "project" };
   if (!state.project.published) return { label: "整理并发布作品集", detail: "用过程证据证明你的贡献。", view: "portfolio" };
-  return { label: "导出调优清单", detail: "完成首轮自测闭环。", view: "tuning" };
+  return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
+}
+
+export function completeTask(project: MainProject, gateId: GateId, taskId: string): void {
+  const gate = project.gates[gateId];
+  const index = gate.tasks.findIndex((item) => item.id === taskId);
+  if (index < 0) return;
+  gate.tasks[index].status = "done";
+  const nextTask = gate.tasks[index + 1];
+  if (nextTask) {
+    nextTask.status = "doing";
+    gate.activeTaskId = nextTask.id;
+  } else {
+    gate.activeTaskId = taskId;
+  }
+  project.updatedAt = new Date().toISOString();
 }
