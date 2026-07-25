@@ -68,13 +68,33 @@ describe("Stack Trail domain", () => {
 
   it("moves to the next task when one is completed", () => {
     const project = createProject({ title: "测试", summary: "测试", plan: defaultProjectPlan() });
-    completeTask(project, "topic", "topic-user", { actualMinutes: 35, completionNote: "完成用户边界草案" });
+    project.gates.topic.tasks[0].submission.artifact = "已经圈定可直接接触的独立产品经理，并写清包含与排除条件。".repeat(3);
+    const result = completeTask(project, "topic", "topic-user", { actualMinutes: 35, completionNote: "完成用户边界草案" });
 
+    expect(result.completed).toBe(true);
     expect(project.gates.topic.tasks[0].status).toBe("done");
     expect(project.gates.topic.tasks[0].actualMinutes).toBe(35);
     expect(getCurrentTask(project).task.id).toBe("topic-scene");
     expect(getTaskCompletion(project).done).toBe(1);
     expect(project.activity[0].label).toContain("完成任务");
+  });
+
+  it("prevents skipping locked gates, unfinished tasks and completion evidence", () => {
+    const project = createProject({ title: "顺序保护", summary: "验证不能绕过任务顺序", plan: defaultProjectPlan() });
+    const futureTask = project.gates.solution.tasks[0];
+    futureTask.submission.artifact = "这是一份看似完整但属于未来关卡的成果。".repeat(4);
+    futureTask.actualMinutes = 45;
+    futureTask.completionNote = "提前填写未来任务";
+
+    expect(completeTask(project, "solution", futureTask.id)).toMatchObject({
+      completed: false,
+      issues: expect.arrayContaining(["先通过上一关，再完成本关任务"]),
+    });
+    expect(completeTask(project, "topic", "topic-user")).toMatchObject({
+      completed: false,
+      issues: expect.arrayContaining(["成果正文至少写 40 字", "记录实际投入分钟数"]),
+    });
+    expect(project.activity).toEqual([]);
   });
 
   it("creates immutable submission snapshots", () => {

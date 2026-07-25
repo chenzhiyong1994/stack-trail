@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { gateOrder, type AppState } from "../../domain";
 import { SectionTitle, type UpdateState } from "../../components/shared";
-import { buildCaseStudy, buildPortfolioMarkdown, getCaseReadiness, type PortfolioMode } from "./portfolio-model";
+import { buildCaseStudy, buildPortfolioMarkdown, getCaseReadiness, markCaseReady, type PortfolioMode } from "./portfolio-model";
 
 const modeLabels: Record<PortfolioMode, { label: string; hint: string }> = {
   brief: { label: "3 分钟速览", hint: "快速理解问题、判断、结果与贡献" },
@@ -47,7 +47,10 @@ export function Portfolio({
   const readiness = getCaseReadiness(state);
 
   const updateCaseStudy = (key: keyof typeof project.caseStudy, value: string) =>
-    updateState((draft) => { draft.project!.caseStudy[key] = value; });
+    updateState((draft) => {
+      draft.project!.caseStudy[key] = value;
+      draft.project!.published = false;
+    });
 
   const exportMarkdown = () => {
     const markdown = buildPortfolioMarkdown(state, mode);
@@ -90,7 +93,10 @@ export function Portfolio({
             <span className="eyebrow">CASE CALIBRATION</span>
             <h3>校准事实与边界</h3>
             <label>角色<input value={project.caseStudy.role} onChange={(event) => updateCaseStudy("role", event.target.value)} /></label>
-            <label>案例开场<textarea value={project.portfolioIntro} onChange={(event) => updateState((draft) => { draft.project!.portfolioIntro = event.target.value; })} placeholder="为什么是这个问题？读者应先理解什么？" /></label>
+            <label>案例开场<textarea value={project.portfolioIntro} onChange={(event) => updateState((draft) => {
+              draft.project!.portfolioIntro = event.target.value;
+              draft.project!.published = false;
+            })} placeholder="为什么是这个问题？读者应先理解什么？" /></label>
             <label>我的具体贡献<textarea value={project.caseStudy.personalContribution} onChange={(event) => updateCaseStudy("personalContribution", event.target.value)} placeholder="写清你亲自完成的研究、判断、设计、构建、验证和验收。" /></label>
             <label>已验证结果<textarea value={project.caseStudy.verifiedOutcome} onChange={(event) => updateCaseStudy("verifiedOutcome", event.target.value)} placeholder="只写已经发生且能回到证据的结果；未验证时留空。" /></label>
             <label>已知限制<textarea value={project.caseStudy.limitations} onChange={(event) => updateCaseStudy("limitations", event.target.value)} placeholder="样本、周期、数据、场景和结论边界。" /></label>
@@ -102,7 +108,7 @@ export function Portfolio({
             <button
               className="primary wide"
               disabled={readiness.percent < 100}
-              onClick={() => updateState((draft) => { draft.project!.published = true; })}
+              onClick={() => updateState((draft) => { markCaseReady(draft); })}
             >
               {project.published ? "更新就绪版本" : "标记案例已就绪"} <ArrowRight size={17} />
             </button>

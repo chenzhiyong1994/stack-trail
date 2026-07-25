@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -17,7 +17,6 @@ import {
   GitCommit,
   Home,
   History,
-  Import,
   Lightbulb,
   Link2,
   ListChecks,
@@ -37,16 +36,19 @@ import {
   X,
 } from "lucide-react";
 import {
+  buildGateSubmission,
   completeTask,
   createProject,
   defaultProjectPlan,
   gateOrder,
   getCurrentTask,
+  getGateAccess,
   getNextAction,
   getProjectWeek,
   getProgress,
   getTasksForWeek,
   getTaskCompletion,
+  getTaskCompletionIssues,
   getTaskScheduleStatus,
   getWeeklyLoad,
   recordActivity,
@@ -64,8 +66,9 @@ import { Onboarding } from "./features/onboarding/Onboarding";
 import { EvidenceCenter as EvidenceCenterV04 } from "./features/evidence/EvidenceCenter";
 import { Portfolio as PortfolioV05 } from "./features/portfolio/Portfolio";
 import { AbilityMap as AbilityMapV05 } from "./features/ability/AbilityMap";
+import { BackupCenter } from "./features/backup/BackupCenter";
 import { cloneState } from "./state";
-import { downloadBackup, loadState, parseBackup, saveState } from "./storage";
+import { loadStateWithReport, saveState } from "./storage";
 
 const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
   { id: "home", label: "成长首页", icon: Home },
@@ -403,6 +406,7 @@ function ProjectWorkspace({
   const allTasksDone = taskDone === gate.tasks.length;
   const linkedEvidence = state.project.evidence.filter((item) => item.linkedGateId === activeGate);
   const progress = getTaskCompletion(state.project);
+  const taskCompletionIssues = getTaskCompletionIssues(state.project, activeGate, task.id);
   const week = getProjectWeek(state.project);
   const weekTasks = getTasksForWeek(state.project, selectedWeek);
   const weekLoad = getWeeklyLoad(state.project, selectedWeek);
@@ -427,18 +431,7 @@ function ProjectWorkspace({
 
   const buildGateSummary = () => {
     updateState((draft) => {
-      const current = draft.project!.gates[activeGate];
-      const artifacts = current.tasks.map((item) => `【${item.title}】\n${item.submission.artifact}`).filter((item) => item.trim()).join("\n\n");
-      const rationales = current.tasks.map((item) => item.submission.rationale).filter(Boolean).join("\n");
-      const ai = current.tasks.map((item) => item.submission.aiContribution).filter(Boolean).join("\n");
-      current.submission = {
-        ...current.submission,
-        artifact: artifacts,
-        rationale: rationales,
-        aiContribution: ai,
-        evidence: linkedEvidence.map((item) => `${item.title}${item.url ? `：${item.url}` : ""}`).join("\n"),
-        updatedAt: new Date().toISOString(),
-      };
+      buildGateSubmission(draft.project!, activeGate);
     });
   };
 
@@ -535,10 +528,11 @@ function ProjectWorkspace({
       <div className="gate-tabs">
         {gateOrder.map((id, index) => {
           const item = state.project!.gates[id];
+          const access = getGateAccess(state.project!, id);
           return (
-            <button className={activeGate === id ? "active" : ""} onClick={() => setActiveGate(id)} key={id}>
+            <button className={`${activeGate === id ? "active" : ""} ${access === "locked" ? "locked" : ""}`} onClick={() => setActiveGate(id)} key={id}>
               <span>{item.status === "pass" ? <Check size={15} /> : index + 1}</span>
-              <div><strong>{item.title}</strong><small>{item.status === "pass" ? "已通过" : item.duration}</small></div>
+              <div><strong>{item.title}</strong><small>{item.status === "pass" ? "已通过" : access === "locked" ? "等待上一关" : item.duration}</small></div>
             </button>
           );
         })}
@@ -618,11 +612,7 @@ function ProjectWorkspace({
             </button>
             <button
               className={task.status === "done" ? "secondary" : "primary"}
-              disabled={task.status !== "done" && (
-                task.submission.artifact.trim().length < 40 ||
-                task.actualMinutes <= 0 ||
-                task.completionNote.trim().length < 4
-              )}
+              disabled={task.status !== "done" && taskCompletionIssues.length > 0}
               onClick={() => updateState((draft) => {
                 const project = draft.project!;
                 const currentTask = project.gates[activeGate].tasks.find((item) => item.id === task.id)!;
@@ -646,8 +636,8 @@ function ProjectWorkspace({
               {task.status === "done" ? <><RotateCcw size={16} /> 重新打开</> : <><Check size={16} /> 完成任务</>}
             </button>
           </div>
-          {task.status !== "done" && (task.actualMinutes <= 0 || task.completionNote.trim().length < 4) ? (
-            <p className="completion-hint">完成前请记录实际投入和一句完成说明，避免任务只留下“已做”状态。</p>
+          {task.status !== "done" && taskCompletionIssues.length ? (
+            <p className="completion-hint">完成前：{taskCompletionIssues.join("；")}。</p>
           ) : null}
 
           <details className="gate-summary" open={allTasksDone || gate.results.length > 0}>
@@ -993,15 +983,24 @@ function CoachPanel({
 }
 
 export default function App() {
-  const [state, setState] = useState<AppState>(() => loadState());
+  const [initialLoad] = useState(loadStateWithReport);
+  const [state, setState] = useState<AppState>(initialLoad.state);
   const [view, setView] = useState<ViewId>("home");
   const [mobileNav, setMobileNav] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [storageNotice, setStorageNotice] = useState(initialLoad.notice);
+  const [storageError, setStorageError] = useState("");
   const [coachContext, setCoachContext] = useState<{
     stage: string; task: string; submission: Submission; rubric: string[]; project: string; gateId?: GateId; taskId?: string;
   } | null>(null);
-  const importRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => saveState(state), [state]);
+  useEffect(() => {
+    try {
+      saveState(state);
+      setStorageError("");
+    } catch {
+      setStorageError("本地保存失败，请立即导出备份");
+    }
+  }, [state]);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view]);
@@ -1044,30 +1043,29 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="mini-progress"><div><span>首轮闭环</span><strong>{getProgress(state)}%</strong></div><i><b style={{ width: `${getProgress(state)}%` }} /></i></div>
-          <button onClick={() => downloadBackup(state)}><Download size={16} /> 导出完整备份</button>
-          <button onClick={() => importRef.current?.click()}><Import size={16} /> 导入备份</button>
-          <input
-            ref={importRef}
-            type="file"
-            accept="application/json"
-            hidden
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              try { setState(await parseBackup(file)); } catch (error) { window.alert(error instanceof Error ? error.message : "导入失败"); }
-              event.target.value = "";
-            }}
-          />
+          <button onClick={() => setBackupOpen(true)}><Database size={16} /> 备份与恢复</button>
         </div>
       </aside>
       <div className="main-column">
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setMobileNav((value) => !value)} aria-label="打开菜单"><Menu size={20} /></button>
-          <span><i /> 本地数据已保存</span>
+          <span className={storageError ? "storage-failed" : storageNotice ? "storage-recovered" : ""}>
+            <i /> {storageError || storageNotice || "本地数据已保存"}
+          </span>
           <div><button onClick={() => setView("tuning")}><Plus size={15} /> 记录调优问题</button><div className="avatar">{state.profile.name.slice(0, 1).toUpperCase()}</div></div>
         </header>
         <main>{page}</main>
       </div>
+      {backupOpen ? (
+        <BackupCenter
+          state={state}
+          onClose={() => setBackupOpen(false)}
+          onReplace={(next, notice) => {
+            setState(next);
+            setStorageNotice(notice);
+          }}
+        />
+      ) : null}
       {coachContext ? (
         <CoachPanel
           context={coachContext}

@@ -4,6 +4,7 @@ import {
   defaultProjectPlan,
   emptySubmission,
   gateOrder,
+  getTaskCompletion,
   type AppState,
   type GateId,
   type MainProject,
@@ -12,11 +13,49 @@ import {
 } from "./domain";
 
 const STORAGE_KEY = "stack-trail:v4";
+const TEMP_STORAGE_KEY = "stack-trail:v4:pending";
+const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
+const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
 const V3_STORAGE_KEY = "stack-trail:v3";
 const V2_STORAGE_KEY = "stack-trail:v2";
 const V1_STORAGE_KEY = "stack-trail:v1";
 
 type UnknownRecord = Record<string, unknown>;
+
+export interface StateSummary {
+  projectTitle: string;
+  taskDone: number;
+  taskTotal: number;
+  passedGates: number;
+  evidenceCount: number;
+  decisionCount: number;
+  published: boolean;
+}
+
+export interface RecoverySnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  schemaVersion: number;
+  summary: StateSummary;
+  data: string;
+}
+
+export interface LoadStateResult {
+  state: AppState;
+  source: "current" | "pending" | "legacy" | "recovery" | "empty" | "reset";
+  notice: string;
+  recoveryCount: number;
+}
+
+export interface BackupPreview {
+  state: AppState;
+  summary: StateSummary;
+  warnings: string[];
+  sourceSchemaVersion: number;
+  fileName: string;
+  sizeBytes: number;
+}
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
@@ -28,6 +67,92 @@ function asString(value: unknown, fallback = ""): string {
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+export function summarizeState(state: AppState): StateSummary {
+  const completion = state.project ? getTaskCompletion(state.project) : { done: 0, total: 16 };
+  return {
+    projectTitle: state.project?.title ?? "尚未创建项目",
+    taskDone: completion.done,
+    taskTotal: completion.total,
+    passedGates: state.project ? gateOrder.filter((id) => state.project!.gates[id].status === "pass").length : 0,
+    evidenceCount: state.project?.evidence.length ?? 0,
+    decisionCount: state.project?.decisions.length ?? 0,
+    published: state.project?.published === true,
+  };
+}
+
+function checkpointSignature(state: AppState): string {
+  const summary = summarizeState(state);
+  return JSON.stringify({
+    profile: Boolean(state.profile),
+    warmup: state.warmup.filter((day) => day.completed).length,
+    ...summary,
+  });
+}
+
+function readRecoverySnapshots(): RecoverySnapshot[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(RECOVERY_STORAGE_KEY) ?? "[]");
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter(isRecord)
+      .filter((item) => typeof item.id === "string" && typeof item.data === "string")
+      .map((item) => ({
+        id: asString(item.id),
+        label: asString(item.label, "自动恢复点"),
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 4))),
+        summary: isRecord(item.summary)
+          ? {
+              projectTitle: asString(item.summary.projectTitle, "未知项目"),
+              taskDone: Math.max(0, asNumber(item.summary.taskDone)),
+              taskTotal: Math.max(0, asNumber(item.summary.taskTotal, 16)),
+              passedGates: Math.max(0, asNumber(item.summary.passedGates)),
+              evidenceCount: Math.max(0, asNumber(item.summary.evidenceCount)),
+              decisionCount: Math.max(0, asNumber(item.summary.decisionCount)),
+              published: item.summary.published === true,
+            }
+          : summarizeState(migrateState(JSON.parse(asString(item.data)))),
+        data: asString(item.data),
+      }))
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecoverySnapshots(snapshots: RecoverySnapshot[]): void {
+  localStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(snapshots.slice(0, 5)));
+}
+
+function snapshotFromSerialized(data: string, label: string): RecoverySnapshot | null {
+  try {
+    const state = migrateState(JSON.parse(data));
+    return {
+      id: crypto.randomUUID(),
+      label,
+      createdAt: new Date().toISOString(),
+      schemaVersion: state.schemaVersion,
+      summary: summarizeState(state),
+      data: JSON.stringify(state),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function keepRecoverySnapshot(snapshot: RecoverySnapshot): void {
+  const snapshots = readRecoverySnapshots();
+  const signature = checkpointSignature(migrateState(JSON.parse(snapshot.data)));
+  const deduplicated = snapshots.filter((item) => {
+    try {
+      return checkpointSignature(migrateState(JSON.parse(item.data))) !== signature;
+    } catch {
+      return false;
+    }
+  });
+  writeRecoverySnapshots([snapshot, ...deduplicated]);
 }
 
 function normalizeSubmission(value: unknown): Submission {
@@ -304,24 +429,120 @@ export function migrateState(value: unknown): AppState {
   throw new Error("不是有效的 Stack Trail v1、v2、v3 或 v4 备份");
 }
 
-export function loadState(): AppState {
+function tryMigrateSerialized(data: string | null): AppState | null {
+  if (!data) return null;
   try {
-    const raw =
-      localStorage.getItem(STORAGE_KEY) ??
-      localStorage.getItem(V3_STORAGE_KEY) ??
-      localStorage.getItem(V2_STORAGE_KEY) ??
-      localStorage.getItem(V1_STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const migrated = migrateState(JSON.parse(raw));
-    if (!localStorage.getItem(STORAGE_KEY)) saveState(migrated);
-    return migrated;
+    return migrateState(JSON.parse(data));
   } catch {
-    return createInitialState();
+    return null;
   }
 }
 
-export function saveState(state: AppState): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+export function listRecoverySnapshots(): RecoverySnapshot[] {
+  return readRecoverySnapshots().map((snapshot) => ({ ...snapshot, data: "" }));
+}
+
+export function createRecoverySnapshot(state: AppState, label = "手动安全点"): RecoverySnapshot {
+  const snapshot = snapshotFromSerialized(JSON.stringify(state), label);
+  if (!snapshot) throw new Error("当前数据无法创建恢复点");
+  keepRecoverySnapshot(snapshot);
+  return { ...snapshot, data: "" };
+}
+
+export function restoreRecoverySnapshot(id: string): AppState {
+  const snapshot = readRecoverySnapshots().find((item) => item.id === id);
+  if (!snapshot) throw new Error("恢复点不存在或已失效");
+  const restored = migrateState(JSON.parse(snapshot.data));
+  const current = tryMigrateSerialized(localStorage.getItem(STORAGE_KEY));
+  if (current) createRecoverySnapshot(current, "恢复操作前");
+  saveState(restored, { skipRecovery: true });
+  return restored;
+}
+
+export function loadStateWithReport(): LoadStateResult {
+  const snapshots = readRecoverySnapshots();
+  const currentRaw = localStorage.getItem(STORAGE_KEY);
+  const current = tryMigrateSerialized(currentRaw);
+  if (current) {
+    return { state: current, source: "current", notice: "", recoveryCount: snapshots.length };
+  }
+  if (currentRaw) {
+    try {
+      localStorage.setItem(CORRUPT_STORAGE_KEY, currentRaw);
+    } catch {
+      // 即使浏览器容量不足，也继续尝试 pending、旧版和恢复点。
+    }
+  }
+
+  const pending = tryMigrateSerialized(localStorage.getItem(TEMP_STORAGE_KEY));
+  if (pending) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
+    localStorage.removeItem(TEMP_STORAGE_KEY);
+    return {
+      state: pending,
+      source: "pending",
+      notice: "检测到上次保存未完成，已恢复最近一次完整写入。",
+      recoveryCount: snapshots.length,
+    };
+  }
+
+  const legacyKeys = [V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  for (const key of legacyKeys) {
+    const legacy = tryMigrateSerialized(localStorage.getItem(key));
+    if (legacy) {
+      saveState(legacy, { skipRecovery: true });
+      return {
+        state: legacy,
+        source: "legacy",
+        notice: "旧版本数据已安全迁移到当前格式。",
+        recoveryCount: snapshots.length,
+      };
+    }
+  }
+
+  for (const snapshot of snapshots) {
+    const recovered = tryMigrateSerialized(snapshot.data);
+    if (recovered) {
+      saveState(recovered, { skipRecovery: true });
+      return {
+        state: recovered,
+        source: "recovery",
+        notice: `当前数据无法读取，已自动恢复“${snapshot.label}”。`,
+        recoveryCount: snapshots.length,
+      };
+    }
+  }
+
+  const hasBrokenData = Boolean(currentRaw || localStorage.getItem(TEMP_STORAGE_KEY));
+  return {
+    state: createInitialState(),
+    source: hasBrokenData ? "reset" : "empty",
+    notice: hasBrokenData ? "本地数据无法读取且没有可用恢复点，已进入空白状态；损坏内容已隔离保留。" : "",
+    recoveryCount: snapshots.length,
+  };
+}
+
+export function loadState(): AppState {
+  return loadStateWithReport().state;
+}
+
+export function saveState(state: AppState, options: { skipRecovery?: boolean } = {}): void {
+  const serialized = JSON.stringify(state);
+  const previousRaw = localStorage.getItem(STORAGE_KEY);
+  const previous = tryMigrateSerialized(previousRaw);
+  if (!options.skipRecovery && previous && checkpointSignature(previous) !== checkpointSignature(state)) {
+    const snapshot = snapshotFromSerialized(previousRaw!, "自动里程碑");
+    if (snapshot) {
+      try {
+        keepRecoverySnapshot(snapshot);
+      } catch {
+        // 恢复点写入失败不应阻止主数据继续保存。
+      }
+    }
+  }
+  localStorage.setItem(TEMP_STORAGE_KEY, serialized);
+  localStorage.setItem(STORAGE_KEY, serialized);
+  localStorage.removeItem(TEMP_STORAGE_KEY);
 }
 
 export function downloadBackup(state: AppState): void {
@@ -335,5 +556,34 @@ export function downloadBackup(state: AppState): void {
 }
 
 export async function parseBackup(file: File): Promise<AppState> {
-  return migrateState(JSON.parse(await file.text()));
+  return (await previewBackup(file)).state;
+}
+
+export async function previewBackup(file: File): Promise<BackupPreview> {
+  if (file.size > 5 * 1024 * 1024) throw new Error("备份文件超过 5 MB，请确认选择的是 Stack Trail JSON 备份");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await file.text());
+  } catch {
+    throw new Error("文件不是有效 JSON，未修改当前数据");
+  }
+  const sourceSchemaVersion = isRecord(raw) ? Math.round(asNumber(raw.schemaVersion, 0)) : 0;
+  const state = migrateState(raw);
+  const warnings: string[] = [];
+  if (sourceSchemaVersion < state.schemaVersion) warnings.push(`将从 schema v${sourceSchemaVersion || "未知"} 迁移到 v${state.schemaVersion}`);
+  if (!state.profile) warnings.push("备份尚未完成能力诊断");
+  if (!state.project) warnings.push("备份中没有个人主项目");
+  if (state.project && state.project.status === "completed" && gateOrder.some((id) => state.project!.gates[id].status !== "pass")) {
+    warnings.push("项目完成状态与关卡状态不一致，导入后会保留材料并要求复查");
+    state.project.status = "active";
+    state.project.published = false;
+  }
+  return {
+    state,
+    summary: summarizeState(state),
+    warnings,
+    sourceSchemaVersion,
+    fileName: file.name,
+    sizeBytes: file.size,
+  };
 }

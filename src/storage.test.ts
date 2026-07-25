@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { abilityDimensions, createInitialState, createProject, defaultProjectPlan } from "./domain";
+import {
+  createRecoverySnapshot,
+  listRecoverySnapshots,
+  loadStateWithReport,
+  previewBackup,
+  restoreRecoverySnapshot,
+  saveState,
+} from "./storage";
+
+class MemoryStorage implements Storage {
+  private values = new Map<string, string>();
+  get length() { return this.values.size; }
+  clear() { this.values.clear(); }
+  getItem(key: string) { return this.values.get(key) ?? null; }
+  key(index: number) { return [...this.values.keys()][index] ?? null; }
+  removeItem(key: string) { this.values.delete(key); }
+  setItem(key: string, value: string) { this.values.set(key, String(value)); }
+}
+
+function addProfile(state: ReturnType<typeof createInitialState>) {
+  state.profile = {
+    name: "恢复测试者",
+    responsibilityAccepted: true,
+    diagnosis: {
+      careerStage: "产品经理",
+      goal: "完成独立项目",
+      weeklyHours: "8",
+      scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+      completedAt: "2026-07-26T00:00:00.000Z",
+    },
+  };
+}
+
+describe("local data safety", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", new MemoryStorage());
+  });
+
+  it("keeps milestone snapshots and restores without discarding the current state", () => {
+    const state = createInitialState();
+    saveState(state);
+    addProfile(state);
+    saveState(state);
+    state.project = createProject({
+      title: "安全恢复项目",
+      summary: "验证每个里程碑都有可恢复版本",
+      plan: { ...defaultProjectPlan(), targetUser: "独立产品经理" },
+    });
+    saveState(state);
+
+    const snapshots = listRecoverySnapshots();
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    expect(snapshots[0].data).toBe("");
+
+    const emptySnapshot = snapshots.find((snapshot) => snapshot.summary.projectTitle === "尚未创建项目");
+    const restored = restoreRecoverySnapshot(emptySnapshot!.id);
+    expect(restored.project).toBeNull();
+    expect(listRecoverySnapshots().some((snapshot) => snapshot.label === "恢复操作前")).toBe(true);
+  });
+
+  it("recovers the latest valid safety point when current JSON is corrupted", () => {
+    const state = createInitialState();
+    addProfile(state);
+    state.project = createProject({
+      title: "最后可用版本",
+      summary: "当前主数据损坏时回到最近安全点",
+      plan: defaultProjectPlan(),
+    });
+    createRecoverySnapshot(state, "关卡前安全点");
+    localStorage.setItem("stack-trail:v4", "{broken-json");
+
+    const loaded = loadStateWithReport();
+    expect(loaded.source).toBe("recovery");
+    expect(loaded.state.project?.title).toBe("最后可用版本");
+    expect(loaded.notice).toContain("关卡前安全点");
+    expect(localStorage.getItem("stack-trail:corrupt:last")).toBe("{broken-json");
+  });
+
+  it("previews and migrates a backup before replacing current data", async () => {
+    const legacy = createInitialState() as unknown as Record<string, unknown>;
+    legacy.schemaVersion = 3;
+    addProfile(legacy as unknown as ReturnType<typeof createInitialState>);
+    const text = JSON.stringify(legacy);
+    const file = {
+      name: "legacy-v3.json",
+      size: text.length,
+      text: async () => text,
+    } as File;
+
+    const preview = await previewBackup(file);
+    expect(preview.state.schemaVersion).toBe(4);
+    expect(preview.sourceSchemaVersion).toBe(3);
+    expect(preview.warnings[0]).toContain("迁移");
+  });
+
+  it("rejects invalid JSON without changing the current store", async () => {
+    const state = createInitialState();
+    saveState(state);
+    const before = localStorage.getItem("stack-trail:v4");
+    const file = { name: "not-backup.json", size: 8, text: async () => "not-json" } as File;
+
+    await expect(previewBackup(file)).rejects.toThrow("未修改当前数据");
+    expect(localStorage.getItem("stack-trail:v4")).toBe(before);
+  });
+});

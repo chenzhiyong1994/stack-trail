@@ -18,6 +18,7 @@ export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
 export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach";
+export type GateAccess = "locked" | "active" | "passed";
 
 export interface Diagnosis {
   careerStage: string;
@@ -251,6 +252,13 @@ export interface CreateProjectInput {
   summary: string;
   plan: ProjectPlan;
 }
+
+export type EvidenceInput = Omit<EvidenceItem, "id" | "createdAt"> & { id?: string; createdAt?: string };
+export type DecisionInput = Omit<DecisionRecord, "id" | "createdAt" | "status"> & {
+  id?: string;
+  createdAt?: string;
+  status?: DecisionRecord["status"];
+};
 
 export const gateOrder: GateId[] = ["topic", "solution", "demo", "release"];
 
@@ -501,7 +509,9 @@ export function runGateCheck(project: MainProject, gateId: GateId): GateCheckSna
   const linkedEvidence = project.evidence.filter((item) => item.linkedGateId === gateId);
   const completedTaskIds = gate.tasks.filter((item) => item.status === "done").map((item) => item.id);
   const results = reviewSubmission(gate.submission, gate.rubric, linkedEvidence.length);
+  const prerequisitesMet = getGateAccess(project, gateId) !== "locked";
   const status: ReviewStatus =
+    prerequisitesMet &&
     completedTaskIds.length === gate.tasks.length &&
     results.every((item) => item.status === "pass") &&
     gate.submission.reflection.trim().length >= 20
@@ -526,6 +536,17 @@ export function runGateCheck(project: MainProject, gateId: GateId): GateCheckSna
     const nextGate = nextGateId ? project.gates[nextGateId] : null;
     if (nextGate && nextGate.tasks[0].status === "todo") nextGate.tasks[0].status = "doing";
     if (!nextGateId) project.status = "completed";
+  } else {
+    const gateIndex = gateOrder.indexOf(gateId);
+    gateOrder.slice(gateIndex + 1).forEach((laterGateId) => {
+      const laterGate = project.gates[laterGateId];
+      if (laterGate.status === "pass") {
+        laterGate.status = "revise";
+        laterGate.passedAt = undefined;
+      }
+    });
+    project.status = "active";
+    project.published = false;
   }
   recordActivity(project, {
     type: "gate",
@@ -553,6 +574,101 @@ export function getCurrentTask(project: MainProject): { gate: Gate; task: Projec
   }
   const gate = project.gates.release;
   return { gate, task: gate.tasks[gate.tasks.length - 1] };
+}
+
+export function getGateAccess(project: MainProject, gateId: GateId): GateAccess {
+  const index = gateOrder.indexOf(gateId);
+  if (project.gates[gateId].status === "pass") return "passed";
+  return gateOrder.slice(0, index).every((id) => project.gates[id].status === "pass") ? "active" : "locked";
+}
+
+export function getTaskCompletionIssues(
+  project: MainProject,
+  gateId: GateId,
+  taskId: string,
+  input: { actualMinutes?: number; completionNote?: string } = {},
+): string[] {
+  const gate = project.gates[gateId];
+  const taskIndex = gate.tasks.findIndex((item) => item.id === taskId);
+  if (taskIndex < 0) return ["任务不存在"];
+  const projectTask = gate.tasks[taskIndex];
+  const issues: string[] = [];
+  if (project.status === "paused") issues.push("先恢复已暂停的项目");
+  if (getGateAccess(project, gateId) === "locked") issues.push("先通过上一关，再完成本关任务");
+  if (gate.tasks.slice(0, taskIndex).some((item) => item.status !== "done")) issues.push("先完成本关前序任务");
+  if (projectTask.submission.artifact.trim().length < 40) issues.push("成果正文至少写 40 字");
+  if ((input.actualMinutes ?? projectTask.actualMinutes) <= 0) issues.push("记录实际投入分钟数");
+  if ((input.completionNote ?? projectTask.completionNote).trim().length < 4) issues.push("用一句话说明实际完成内容");
+  return issues;
+}
+
+export function buildGateSubmission(project: MainProject, gateId: GateId): Submission {
+  const gate = project.gates[gateId];
+  const linkedEvidence = project.evidence.filter((item) => item.linkedGateId === gateId);
+  gate.submission = {
+    ...gate.submission,
+    artifact: gate.tasks
+      .filter((item) => item.submission.artifact.trim())
+      .map((item) => `【${item.title}】\n${item.submission.artifact.trim()}`)
+      .join("\n\n"),
+    rationale: gate.tasks.map((item) => item.submission.rationale.trim()).filter(Boolean).join("\n"),
+    aiContribution: gate.tasks.map((item) => item.submission.aiContribution.trim()).filter(Boolean).join("\n"),
+    evidence: linkedEvidence.map((item) => `${item.title}${item.url ? `：${item.url}` : ""}`).join("\n"),
+    updatedAt: new Date().toISOString(),
+  };
+  return gate.submission;
+}
+
+export function addEvidence(project: MainProject, input: EvidenceInput): EvidenceItem {
+  if (!input.title.trim() || input.note.trim().length < 10 || !input.source.trim()) {
+    throw new Error("证据需要标题、来源和至少 10 字事实摘要");
+  }
+  const gate = project.gates[input.linkedGateId];
+  if (!gate.tasks.some((task) => task.id === input.linkedTaskId)) {
+    throw new Error("证据关联任务不属于所选关卡");
+  }
+  const item: EvidenceItem = {
+    ...input,
+    id: input.id ?? crypto.randomUUID(),
+    createdAt: input.createdAt ?? new Date().toISOString(),
+  };
+  project.evidence.unshift(item);
+  recordActivity(project, {
+    type: "evidence",
+    label: `新增证据：${item.title}`,
+    detail: `${item.strength === "strong" ? "强证据" : item.strength === "medium" ? "中等证据" : "弱证据"} · ${item.source}`,
+    gateId: item.linkedGateId,
+    taskId: item.linkedTaskId,
+    createdAt: item.createdAt,
+  });
+  return item;
+}
+
+export function addDecision(project: MainProject, input: DecisionInput): DecisionRecord {
+  const evidenceIds = [...new Set(input.evidenceIds)].filter((id) => project.evidence.some((item) => item.id === id));
+  if (!input.question.trim() || !input.choice.trim() || input.rationale.trim().length < 10 || !evidenceIds.length) {
+    throw new Error("有效决策需要问题、选择、至少 10 字依据和一条现有证据");
+  }
+  if (!project.gates[input.gateId].tasks.some((task) => task.id === input.taskId)) {
+    throw new Error("决策关联任务不属于所选关卡");
+  }
+  const item: DecisionRecord = {
+    ...input,
+    evidenceIds,
+    id: input.id ?? crypto.randomUUID(),
+    status: input.status ?? "active",
+    createdAt: input.createdAt ?? new Date().toISOString(),
+  };
+  project.decisions.unshift(item);
+  recordActivity(project, {
+    type: "decision",
+    label: `记录决策：${item.question}`,
+    detail: `${item.choice} · 引用 ${item.evidenceIds.length} 条证据`,
+    gateId: item.gateId,
+    taskId: item.taskId,
+    createdAt: item.createdAt,
+  });
+  return item;
 }
 
 export function addDays(date: string, days: number): string {
@@ -629,11 +745,21 @@ export function getNextAction(state: AppState): { label: string; detail: string;
   if (warmup) return { label: `完成热身 Day ${warmup.id}`, detail: warmup.objective, view: "warmup" };
   if (!state.project) return { label: "创建个人主项目", detail: "设定目标、周期和成功信号。", view: "project" };
   if (state.project.status === "paused") return { label: "恢复个人主项目", detail: "项目已暂停，恢复后继续保留原计划与证据。", view: "project" };
-  const current = getCurrentTask(state.project);
-  if (current.task.status !== "done") {
-    const schedule = getTaskScheduleStatus(current.task);
-    const timing = schedule === "overdue" ? "已逾期" : schedule === "today" ? "今天计划" : `计划 ${current.task.plannedDate}`;
-    return { label: current.task.title, detail: `${current.gate.title} · ${timing} · 预计 ${current.task.durationMinutes} 分钟`, view: "project" };
+  const openGateId = gateOrder.find((id) => state.project!.gates[id].status !== "pass");
+  if (openGateId) {
+    const gate = state.project.gates[openGateId];
+    const projectTask = gate.tasks.find((item) => item.status === "doing" || item.status === "review")
+      ?? gate.tasks.find((item) => item.status !== "done");
+    if (!projectTask) {
+      return {
+        label: `完成${gate.title}证据预检`,
+        detail: "汇总四项任务、补充阶段复盘并运行关卡检查。",
+        view: "project",
+      };
+    }
+    const schedule = getTaskScheduleStatus(projectTask);
+    const timing = schedule === "overdue" ? "已逾期" : schedule === "today" ? "今天计划" : `计划 ${projectTask.plannedDate}`;
+    return { label: projectTask.title, detail: `${gate.title} · ${timing} · 预计 ${projectTask.durationMinutes} 分钟`, view: "project" };
   }
   if (!state.project.published) return { label: "整理并发布作品集", detail: "用过程证据证明你的贡献。", view: "portfolio" };
   return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
@@ -644,10 +770,12 @@ export function completeTask(
   gateId: GateId,
   taskId: string,
   input: { actualMinutes?: number; completionNote?: string } = {},
-): void {
+): { completed: boolean; issues: string[] } {
   const gate = project.gates[gateId];
   const index = gate.tasks.findIndex((item) => item.id === taskId);
-  if (index < 0) return;
+  if (index < 0) return { completed: false, issues: ["任务不存在"] };
+  const issues = getTaskCompletionIssues(project, gateId, taskId, input);
+  if (issues.length) return { completed: false, issues };
   const completedTask = gate.tasks[index];
   completedTask.status = "done";
   completedTask.actualMinutes = Math.max(0, input.actualMinutes ?? completedTask.actualMinutes);
@@ -667,4 +795,5 @@ export function completeTask(
     gateId,
     taskId,
   });
+  return { completed: true, issues: [] };
 }

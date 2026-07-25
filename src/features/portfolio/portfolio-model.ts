@@ -73,6 +73,18 @@ export function getCaseReadiness(state: AppState): { percent: number; items: Cas
   return { percent: Math.round((items.filter((item) => item.ready).length / items.length) * 100), items };
 }
 
+export function markCaseReady(state: AppState): { ready: boolean; missing: string[] } {
+  if (!state.project) return { ready: false, missing: ["个人主项目"] };
+  const readiness = getCaseReadiness(state);
+  const missing = readiness.items.filter((item) => !item.ready).map((item) => item.label);
+  if (missing.length) {
+    state.project.published = false;
+    return { ready: false, missing };
+  }
+  state.project.published = true;
+  return { ready: true, missing: [] };
+}
+
 export function buildCaseStudy(state: AppState): CaseStudyView | null {
   if (!state.project) return null;
   const project = state.project;

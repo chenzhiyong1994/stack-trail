@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import {
+  addDecision,
+  addEvidence,
   gateOrder,
   recordActivity,
   type AppState,
@@ -160,20 +162,9 @@ export function EvidenceCenter({
                 disabled={!evidenceForm.title.trim() || evidenceForm.note.trim().length < 10 || !evidenceForm.source.trim()}
                 onClick={() => {
                   updateState((draft) => {
-                    const item = {
+                    addEvidence(draft.project!, {
                       ...evidenceForm,
-                      id: crypto.randomUUID(),
                       tags: evidenceForm.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
-                      createdAt: new Date().toISOString(),
-                    };
-                    draft.project!.evidence.unshift(item);
-                    recordActivity(draft.project!, {
-                      type: "evidence",
-                      label: `新增证据：${item.title}`,
-                      detail: `${stanceLabels[item.stance]} · ${strengthLabels[item.strength]} · ${item.source}`,
-                      gateId: item.linkedGateId,
-                      taskId: item.linkedTaskId,
-                      createdAt: item.createdAt,
                     });
                   });
                   setEvidenceForm({ ...evidenceForm, title: "", url: "", note: "", source: "", tags: "" });
@@ -259,25 +250,18 @@ export function EvidenceCenter({
                     const existing = editingDecisionId
                       ? projectDraft.decisions.find((item) => item.id === editingDecisionId)
                       : undefined;
-                    const item = existing ?? {
-                      ...decisionForm,
-                      id: crypto.randomUUID(),
-                      status: "active" as const,
-                      createdAt: now,
-                    };
+                    const item = existing ?? addDecision(projectDraft, decisionForm);
                     if (existing) {
                       Object.assign(existing, decisionForm, { status: "active" as const });
-                    } else {
-                      projectDraft.decisions.unshift(item);
+                      recordActivity(draft.project!, {
+                        type: "decision",
+                        label: `完善决策：${decisionForm.question}`,
+                        detail: `${item.choice} · 引用 ${item.evidenceIds.length} 条证据`,
+                        gateId: item.gateId,
+                        taskId: item.taskId,
+                        createdAt: now,
+                      });
                     }
-                    recordActivity(draft.project!, {
-                      type: "decision",
-                      label: `${existing ? "完善" : "记录"}决策：${decisionForm.question}`,
-                      detail: `${item.choice} · 引用 ${item.evidenceIds.length} 条证据`,
-                      gateId: item.gateId,
-                      taskId: item.taskId,
-                      createdAt: now,
-                    });
                   });
                   setDecisionForm({ ...decisionForm, question: "", options: "", choice: "", rationale: "", outcome: "", evidenceIds: [] });
                   setShowDecisionForm(false);
