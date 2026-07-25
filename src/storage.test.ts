@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { abilityDimensions, createInitialState, createProject, defaultProjectPlan } from "./domain";
+import { abilityDimensions, addEvidence, createInitialState, createProject, defaultProjectPlan } from "./domain";
 import {
   createRecoverySnapshot,
   listRecoverySnapshots,
@@ -60,6 +60,37 @@ describe("local data safety", () => {
     expect(listRecoverySnapshots().some((snapshot) => snapshot.label === "恢复操作前")).toBe(true);
   });
 
+  it("protects manual safety points while automatic milestones continue rolling", () => {
+    const state = createInitialState();
+    state.project = createProject({
+      title: "长期迭代项目",
+      summary: "验证手动安全点不会被频繁自动保存挤掉",
+      plan: defaultProjectPlan(),
+    });
+    saveState(state);
+    createRecoverySnapshot(state, "验收前手动安全点");
+
+    for (let index = 1; index <= 7; index += 1) {
+      addEvidence(state.project, {
+        title: `证据 ${index}`,
+        type: "test",
+        url: "",
+        note: `第 ${index} 次里程碑变化形成的完整测试观察记录。`,
+        source: `U0${index}`,
+        linkedGateId: "topic",
+        linkedTaskId: "topic-user",
+        tags: ["恢复测试"],
+        stance: "support",
+        strength: "strong",
+      });
+      saveState(state);
+    }
+
+    const snapshots = listRecoverySnapshots();
+    expect(snapshots.some((snapshot) => snapshot.label === "验收前手动安全点")).toBe(true);
+    expect(snapshots.filter((snapshot) => snapshot.kind === "automatic")).toHaveLength(5);
+  });
+
   it("recovers the latest valid safety point when current JSON is corrupted", () => {
     const state = createInitialState();
     addProfile(state);
@@ -69,7 +100,7 @@ describe("local data safety", () => {
       plan: defaultProjectPlan(),
     });
     createRecoverySnapshot(state, "关卡前安全点");
-    localStorage.setItem("stack-trail:v5", "{broken-json");
+    localStorage.setItem("stack-trail:v6", "{broken-json");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("recovery");
@@ -90,7 +121,7 @@ describe("local data safety", () => {
     } as File;
 
     const preview = await previewBackup(file);
-    expect(preview.state.schemaVersion).toBe(5);
+    expect(preview.state.schemaVersion).toBe(6);
     expect(preview.sourceSchemaVersion).toBe(3);
     expect(preview.warnings[0]).toContain("迁移");
   });
@@ -98,10 +129,10 @@ describe("local data safety", () => {
   it("rejects invalid JSON without changing the current store", async () => {
     const state = createInitialState();
     saveState(state);
-    const before = localStorage.getItem("stack-trail:v5");
+    const before = localStorage.getItem("stack-trail:v6");
     const file = { name: "not-backup.json", size: 8, text: async () => "not-json" } as File;
 
     await expect(previewBackup(file)).rejects.toThrow("未修改当前数据");
-    expect(localStorage.getItem("stack-trail:v5")).toBe(before);
+    expect(localStorage.getItem("stack-trail:v6")).toBe(before);
   });
 });

@@ -7,7 +7,7 @@ import {
   type Gate,
   type MainProject,
 } from "../../domain";
-import { getValidationInsights } from "../validation/validation-model";
+import { getIterationComparison, getValidationInsights } from "../validation/validation-model";
 
 export type PortfolioMode = "brief" | "full" | "retro";
 
@@ -68,6 +68,7 @@ export function getCaseReadiness(state: AppState): { percent: number; items: Cas
     { label: "强证据", ready: strongEvidence.length > 0, detail: `${strongEvidence.length} 条强证据` },
     { label: "证据化决策", ready: activeDecisions.some((item) => item.evidenceIds.length > 0), detail: `${activeDecisions.length} 条当前决策` },
     { label: "行为验证", ready: project.validationSessions.filter((session) => !session.excluded).length >= 3, detail: `${project.validationSessions.filter((session) => !session.excluded).length} 场有效测试` },
+    { label: "闭环迭代", ready: project.iterationCycles.some((cycle) => cycle.status === "concluded"), detail: `${project.iterationCycles.filter((cycle) => cycle.status === "concluded").length} 轮改版前后复测` },
     { label: "个人贡献", ready: project.caseStudy.personalContribution.trim().length >= 20, detail: "说明你具体承担了什么" },
     { label: "结果与限制", ready: Boolean(project.caseStudy.verifiedOutcome.trim() && project.caseStudy.limitations.trim()), detail: "区分结果、目标和限制" },
     { label: "四关完成", ready: gateOrder.every((id) => project.gates[id].status === "pass"), detail: "全部硬关卡通过" },
@@ -106,6 +107,7 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
   const current = getCurrentTask(project);
   const openIssues = state.tuningIssues.filter((item) => !item.resolved);
   const validationInsights = getValidationInsights(project);
+  const concludedCycles = project.iterationCycles.filter((cycle) => cycle.status === "concluded");
   const adoptedCoach = state.coachLogs.filter((item) => item.adopted);
   const rejectedCoach = state.coachLogs.filter((item) => item.helpful === false);
 
@@ -121,6 +123,12 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
   const reviewStory = project.weeklyReviews
     .slice(0, 4)
     .map((item) => `- 第 ${item.week} 周：${item.accomplished}；下一步：${item.nextFocus}`)
+    .join("\n");
+  const iterationStory = concludedCycles
+    .map((cycle) => {
+      const comparison = getIterationComparison(project, cycle);
+      return `- ${cycle.title}：${cycle.changeSummary}；独立完成率 ${comparison.baselineCompletionRate}% → ${comparison.followupCompletionRate}%（${comparison.delta >= 0 ? "+" : ""}${comparison.delta}pp）；${cycle.reflection}`;
+    })
     .join("\n");
 
   return {
@@ -155,6 +163,7 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       validationEvidence ? `验证资产：\n${validationEvidence}` : "尚未形成访谈或测试证据。",
     ]),
     iteration: compactLines([
+      iterationStory ? `改版前后复测：\n${iterationStory}` : "尚未完成改版前后复测。",
       decisionStory ? `关键取舍：\n${decisionStory}` : "尚未记录有效决策。",
       `已保存 ${versionCount} 个成果版本，${project.gates.topic.checkHistory.length + project.gates.solution.checkHistory.length + project.gates.demo.checkHistory.length + project.gates.release.checkHistory.length} 次关卡检查。`,
     ]),

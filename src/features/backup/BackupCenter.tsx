@@ -122,6 +122,8 @@ export function BackupCenter({
             <div><dt>关卡</dt><dd>{current.passedGates}/4</dd></div>
             <div><dt>证据</dt><dd>{current.evidenceCount}</dd></div>
             <div><dt>决策</dt><dd>{current.decisionCount}</dd></div>
+            <div><dt>测试</dt><dd>{current.validationCount}</dd></div>
+            <div><dt>迭代</dt><dd>{current.iterationCount}</dd></div>
           </dl>
           <div className="backup-current-actions">
             <button className="secondary" onClick={() => downloadBackup(state)}><Download size={16} /> 导出 JSON</button>
@@ -149,7 +151,7 @@ export function BackupCenter({
               <article className="backup-preview">
                 <header><span>PREVIEW</span><strong>{preview.fileName}</strong><small>{Math.max(1, Math.round(preview.sizeBytes / 1024))} KB · schema v{preview.sourceSchemaVersion || "未知"}</small></header>
                 <h3>{preview.summary.projectTitle}</h3>
-                <div><span>{preview.summary.taskDone}/{preview.summary.taskTotal} 任务</span><span>{preview.summary.passedGates}/4 关卡</span><span>{preview.summary.evidenceCount} 证据</span><span>{preview.summary.decisionCount} 决策</span><span>{preview.summary.validationCount} 场测试</span></div>
+                <div><span>{preview.summary.taskDone}/{preview.summary.taskTotal} 任务</span><span>{preview.summary.passedGates}/4 关卡</span><span>{preview.summary.evidenceCount} 证据</span><span>{preview.summary.decisionCount} 决策</span><span>{preview.summary.validationCount} 场测试</span><span>{preview.summary.iterationCount} 轮迭代</span></div>
                 {preview.warnings.map((warning) => <p key={warning}><AlertTriangle size={13} />{warning}</p>)}
                 <button className="primary wide" onClick={importPreview}>确认导入并保留当前恢复点</button>
               </article>
@@ -157,14 +159,14 @@ export function BackupCenter({
           </section>
 
           <section className="backup-history">
-            <div className="backup-section-title"><History size={18} /><div><strong>历史安全点</strong><span>最多保留 5 个关键里程碑</span></div></div>
+            <div className="backup-section-title"><History size={18} /><div><strong>历史安全点</strong><span>保护 2 个手动安全点，并滚动保留 5 个自动里程碑</span></div></div>
             <div className="recovery-list">
               {snapshots.length ? snapshots.map((snapshot) => (
                 <article key={snapshot.id}>
                   <div className="recovery-icon"><RotateCcw size={15} /></div>
                   <div>
                     <strong>{snapshot.label}</strong>
-                    <span>{snapshot.summary.projectTitle} · {snapshot.summary.taskDone}/{snapshot.summary.taskTotal} 任务 · {snapshot.summary.passedGates}/4 关卡 · {snapshot.summary.evidenceCount} 证据 · {snapshot.summary.decisionCount} 决策 · {snapshot.summary.validationCount} 测试</span>
+                    <span>{snapshot.summary.projectTitle} · {snapshot.summary.taskDone}/{snapshot.summary.taskTotal} 任务 · {snapshot.summary.passedGates}/4 关卡 · {snapshot.summary.evidenceCount} 证据 · {snapshot.summary.decisionCount} 决策 · {snapshot.summary.validationCount} 测试 · {snapshot.summary.iterationCount} 轮迭代</span>
                     <time>{formatDate(snapshot.createdAt)}</time>
                   </div>
                   {pendingRestoreId === snapshot.id ? (

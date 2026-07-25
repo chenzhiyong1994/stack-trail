@@ -13,10 +13,11 @@ import {
   type Submission,
 } from "./domain";
 
-const STORAGE_KEY = "stack-trail:v5";
-const TEMP_STORAGE_KEY = "stack-trail:v5:pending";
+const STORAGE_KEY = "stack-trail:v6";
+const TEMP_STORAGE_KEY = "stack-trail:v6:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V5_STORAGE_KEY = "stack-trail:v5";
 const V4_STORAGE_KEY = "stack-trail:v4";
 const V3_STORAGE_KEY = "stack-trail:v3";
 const V2_STORAGE_KEY = "stack-trail:v2";
@@ -32,12 +33,14 @@ export interface StateSummary {
   evidenceCount: number;
   decisionCount: number;
   validationCount: number;
+  iterationCount: number;
   published: boolean;
 }
 
 export interface RecoverySnapshot {
   id: string;
   label: string;
+  kind: "manual" | "automatic" | "pre-restore";
   createdAt: string;
   schemaVersion: number;
   summary: StateSummary;
@@ -82,6 +85,7 @@ export function summarizeState(state: AppState): StateSummary {
     evidenceCount: state.project?.evidence.length ?? 0,
     decisionCount: state.project?.decisions.length ?? 0,
     validationCount: state.project?.validationSessions.filter((session) => !session.excluded).length ?? 0,
+    iterationCount: state.project?.iterationCycles.length ?? 0,
     published: state.project?.published === true,
   };
 }
@@ -105,8 +109,17 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
       .map((item) => ({
         id: asString(item.id),
         label: asString(item.label, "自动恢复点"),
+        kind: (
+          item.kind === "manual" || item.kind === "pre-restore"
+            ? item.kind
+            : asString(item.label).includes("手动")
+              ? "manual"
+              : asString(item.label).includes("恢复操作前")
+                ? "pre-restore"
+                : "automatic"
+        ) as RecoverySnapshot["kind"],
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 5))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 6))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -116,27 +129,37 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
               evidenceCount: Math.max(0, asNumber(item.summary.evidenceCount)),
               decisionCount: Math.max(0, asNumber(item.summary.decisionCount)),
               validationCount: Math.max(0, asNumber(item.summary.validationCount)),
+              iterationCount: Math.max(0, asNumber(item.summary.iterationCount)),
               published: item.summary.published === true,
             }
           : summarizeState(migrateState(JSON.parse(asString(item.data)))),
         data: asString(item.data),
       }))
-      .slice(0, 5);
+      .slice(0, 7);
   } catch {
     return [];
   }
 }
 
 function writeRecoverySnapshots(snapshots: RecoverySnapshot[]): void {
-  localStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(snapshots.slice(0, 5)));
+  const protectedSnapshots = snapshots.filter((snapshot) => snapshot.kind !== "automatic").slice(0, 2);
+  const automaticSnapshots = snapshots.filter((snapshot) => snapshot.kind === "automatic").slice(0, 5);
+  const retained = [...protectedSnapshots, ...automaticSnapshots]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  localStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(retained));
 }
 
-function snapshotFromSerialized(data: string, label: string): RecoverySnapshot | null {
+function snapshotFromSerialized(
+  data: string,
+  label: string,
+  kind: RecoverySnapshot["kind"] = "automatic",
+): RecoverySnapshot | null {
   try {
     const state = migrateState(JSON.parse(data));
     return {
       id: crypto.randomUUID(),
       label,
+      kind,
       createdAt: new Date().toISOString(),
       schemaVersion: state.schemaVersion,
       summary: summarizeState(state),
@@ -150,6 +173,15 @@ function snapshotFromSerialized(data: string, label: string): RecoverySnapshot |
 function keepRecoverySnapshot(snapshot: RecoverySnapshot): void {
   const snapshots = readRecoverySnapshots();
   const signature = checkpointSignature(migrateState(JSON.parse(snapshot.data)));
+  const matchingProtected = snapshots.find((item) => {
+    if (item.kind === "automatic" || snapshot.kind !== "automatic") return false;
+    try {
+      return checkpointSignature(migrateState(JSON.parse(item.data))) === signature;
+    } catch {
+      return false;
+    }
+  });
+  if (matchingProtected) return;
   const deduplicated = snapshots.filter((item) => {
     try {
       return checkpointSignature(migrateState(JSON.parse(item.data))) !== signature;
@@ -230,6 +262,32 @@ function normalizeProject(value: unknown): MainProject | null {
         excluded: item.excluded === true,
         exclusionReason: asString(item.exclusionReason),
         evidenceId: asString(item.evidenceId),
+        iterationCycleId: asString(item.iterationCycleId),
+        phase: item.phase === "followup" ? "followup" : "baseline",
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+      }))
+    : [];
+  project.iterationCycles = Array.isArray(value.iterationCycles)
+    ? value.iterationCycles.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        title: asString(item.title, "迁移的迭代实验"),
+        decisionId: asString(item.decisionId),
+        baselineSessionIds: Array.isArray(item.baselineSessionIds)
+          ? item.baselineSessionIds.filter((id): id is string => typeof id === "string")
+          : [],
+        followupSessionIds: Array.isArray(item.followupSessionIds)
+          ? item.followupSessionIds.filter((id): id is string => typeof id === "string")
+          : [],
+        changeSummary: asString(item.changeSummary),
+        targetDelta: Math.min(100, Math.max(1, Math.round(asNumber(item.targetDelta, 10)))),
+        status: item.status === "concluded" ? "concluded" : "retesting",
+        result:
+          item.result === "improved" || item.result === "unchanged" || item.result === "regressed"
+            ? item.result
+            : "pending",
+        reflection: asString(item.reflection),
+        conclusionEvidenceId: asString(item.conclusionEvidenceId),
         createdAt: asString(item.createdAt, new Date().toISOString()),
         updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
       }))
@@ -454,12 +512,13 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 6 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 5 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 4 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4 或 v5 备份");
+  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4、v5 或 v6 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -475,8 +534,12 @@ export function listRecoverySnapshots(): RecoverySnapshot[] {
   return readRecoverySnapshots().map((snapshot) => ({ ...snapshot, data: "" }));
 }
 
-export function createRecoverySnapshot(state: AppState, label = "手动安全点"): RecoverySnapshot {
-  const snapshot = snapshotFromSerialized(JSON.stringify(state), label);
+export function createRecoverySnapshot(
+  state: AppState,
+  label = "手动安全点",
+  kind: RecoverySnapshot["kind"] = "manual",
+): RecoverySnapshot {
+  const snapshot = snapshotFromSerialized(JSON.stringify(state), label, kind);
   if (!snapshot) throw new Error("当前数据无法创建恢复点");
   keepRecoverySnapshot(snapshot);
   return { ...snapshot, data: "" };
@@ -487,7 +550,7 @@ export function restoreRecoverySnapshot(id: string): AppState {
   if (!snapshot) throw new Error("恢复点不存在或已失效");
   const restored = migrateState(JSON.parse(snapshot.data));
   const current = tryMigrateSerialized(localStorage.getItem(STORAGE_KEY));
-  if (current) createRecoverySnapshot(current, "恢复操作前");
+  if (current) createRecoverySnapshot(current, "恢复操作前", "pre-restore");
   saveState(restored, { skipRecovery: true });
   return restored;
 }
@@ -519,7 +582,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     const legacy = tryMigrateSerialized(localStorage.getItem(key));
     if (legacy) {

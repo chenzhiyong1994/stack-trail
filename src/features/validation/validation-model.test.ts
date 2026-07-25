@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createProject, defaultProjectPlan } from "../../domain";
 import {
+  concludeIterationCycle,
+  createIterationCycle,
   createValidationDecisionDraft,
+  getIterationComparison,
   getValidationInsights,
+  resetValidationLab,
   saveValidationSession,
   setValidationSessionExcluded,
 } from "./validation-model";
@@ -103,5 +107,86 @@ describe("validation lab model", () => {
     });
     expect(draft.evidenceIds).toHaveLength(3);
     expect(createValidationDecisionDraft(project).id).toBe(draft.id);
+  });
+
+  it("requires a completed decision before locking a baseline for retest", () => {
+    const project = projectWithProtocol();
+    const baseline = [
+      saveValidationSession(project, session("U01", "blocked")),
+      saveValidationSession(project, session("U02", "partial")),
+      saveValidationSession(project, session("U03", "success")),
+    ];
+    const draft = createValidationDecisionDraft(project);
+
+    expect(() => createIterationCycle(project, {
+      title: "入口改版复测",
+      decisionId: draft.id,
+      baselineSessionIds: baseline.map((item) => item.id),
+      changeSummary: "把最近任务提升到首页首屏，并保留唯一的继续动作。",
+      targetDelta: 20,
+    })).toThrow("完成本轮迭代选择");
+  });
+
+  it("keeps baseline and followup separate, then turns the comparison into evidence and a decision outcome", () => {
+    const project = projectWithProtocol();
+    const baseline = [
+      saveValidationSession(project, session("U01", "blocked")),
+      saveValidationSession(project, session("U02", "partial")),
+      saveValidationSession(project, session("U03", "success")),
+    ];
+    const decision = createValidationDecisionDraft(project);
+    decision.choice = "把最近任务提升到首页首屏";
+    decision.status = "active";
+    const cycle = createIterationCycle(project, {
+      title: "入口改版复测",
+      decisionId: decision.id,
+      baselineSessionIds: baseline.map((item) => item.id),
+      changeSummary: "把最近任务提升到首页首屏，并保留唯一的继续动作。",
+      targetDelta: 20,
+    });
+
+    const followups = ["U04", "U05", "U06"].map((alias) =>
+      saveValidationSession(project, { ...session(alias, "success"), iterationCycleId: cycle.id }),
+    );
+
+    expect(getValidationInsights(project)).toMatchObject({ validCount: 3, completionRate: 33 });
+    expect(getIterationComparison(project, cycle)).toMatchObject({
+      baselineCount: 3,
+      followupCount: 3,
+      baselineCompletionRate: 33,
+      followupCompletionRate: 100,
+      delta: 67,
+      suggestedResult: "improved",
+      readyToConclude: true,
+    });
+
+    concludeIterationCycle(project, cycle.id, "三名复测参与者都能直接继续任务，但样本仍集中在同一经验阶段，下一轮需要扩大样本。");
+    expect(cycle).toMatchObject({ status: "concluded", result: "improved" });
+    expect(decision.outcome).toContain("33% → 100%");
+    expect(project.evidence.find((item) => item.id === cycle.conclusionEvidenceId)).toMatchObject({
+      linkedTaskId: "release-iterate",
+      stance: "support",
+      strength: "strong",
+    });
+
+    const firstConclusionEvidenceId = cycle.conclusionEvidenceId;
+    saveValidationSession(
+      project,
+      { ...session("U04", "blocked", "入口在窄屏被遮挡"), iterationCycleId: cycle.id },
+      followups[0].id,
+    );
+    expect(cycle).toMatchObject({ status: "retesting", result: "pending", conclusionEvidenceId: "" });
+    expect(project.evidence.some((item) => item.id === firstConclusionEvidenceId)).toBe(false);
+    expect(decision.outcome).toBe("");
+
+    concludeIterationCycle(project, cycle.id, "一场复测修正为未完成后仍达到预设提升阈值，但窄屏入口需要单独修复并补充复测。");
+    expect(cycle).toMatchObject({ status: "concluded", result: "improved" });
+
+    resetValidationLab(project);
+    expect(project.validationPlan.hypothesis).toBe("");
+    expect(project.validationSessions).toEqual([]);
+    expect(project.iterationCycles).toEqual([]);
+    expect(project.evidence).toEqual([]);
+    expect(project.decisions).toEqual([]);
   });
 });

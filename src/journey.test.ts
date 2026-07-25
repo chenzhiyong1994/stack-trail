@@ -25,7 +25,12 @@ import {
   markCaseReady,
 } from "./features/portfolio/portfolio-model";
 import { migrateState } from "./storage";
-import { createValidationDecisionDraft, saveValidationSession } from "./features/validation/validation-model";
+import {
+  concludeIterationCycle,
+  createIterationCycle,
+  createValidationDecisionDraft,
+  saveValidationSession,
+} from "./features/validation/validation-model";
 
 function completeOnboarding(state: AppState) {
   state.profile = {
@@ -162,6 +167,39 @@ describe("complete single-user journey", () => {
 
     gateOrder.forEach((gateId) => fillAndCompleteGate(state, gateId));
 
+    const validationDecision = state.project.decisions.find(
+      (decision) => decision.question === "验证结果应触发哪一项实质迭代？",
+    )!;
+    validationDecision.choice = "把上次任务和唯一继续动作提升到首页首屏";
+    validationDecision.rationale = "两场基线测试出现同一入口阻碍，因此只修改上下文恢复入口，不改其他流程。";
+    validationDecision.status = "active";
+    const baselineSessions = state.project.validationSessions.filter((session) => session.phase === "baseline");
+    const cycle = createIterationCycle(state.project, {
+      title: "上下文入口改版复测",
+      decisionId: validationDecision.id,
+      baselineSessionIds: baselineSessions.map((session) => session.id),
+      changeSummary: "把上次任务和唯一继续动作提升到首页首屏，保留原有保存与恢复逻辑。",
+      targetDelta: 20,
+    });
+    [4, 5, 6].forEach((index) => saveValidationSession(state.project!, {
+      participantAlias: `U0${index}`,
+      segment: "3–5 年产品经理",
+      date: `2026-07-${20 + index}`,
+      outcome: "success",
+      durationMinutes: 2,
+      observedBehavior: `参与者 ${index} 打开首页后直接识别上次任务，在无讲解条件下保存并刷新后继续推进。`,
+      blocker: "",
+      quote: "现在我不用回忆上次做到哪里。",
+      consentConfirmed: true,
+      iterationCycleId: cycle.id,
+    }));
+    concludeIterationCycle(
+      state.project,
+      cycle.id,
+      "复测完成率达到预设阈值，但样本仍集中在同一经验阶段；下一轮应扩大样本并观察两周重复使用。",
+    );
+    expect(runGateCheck(state.project, "release").status).toBe("pass");
+
     expect(getTaskCompletion(state.project)).toEqual({ done: 16, total: 16, percent: 100 });
     expect(state.project.status).toBe("completed");
     expect(gateOrder.every((gateId) => state.project!.gates[gateId].status === "pass")).toBe(true);
@@ -185,9 +223,11 @@ describe("complete single-user journey", () => {
     expect(restored.project?.published).toBe(true);
     expect(restored.project?.status).toBe("completed");
     expect(getTaskCompletion(restored.project!)).toEqual({ done: 16, total: 16, percent: 100 });
-    expect(restored.project?.evidence).toHaveLength(12);
+    expect(restored.project?.evidence).toHaveLength(16);
     expect(restored.project?.decisions).toHaveLength(5);
-    expect(restored.project?.validationSessions).toHaveLength(3);
+    expect(restored.project?.validationSessions).toHaveLength(6);
+    expect(restored.project?.iterationCycles).toHaveLength(1);
+    expect(restored.project?.iterationCycles[0]).toMatchObject({ status: "concluded", result: "improved" });
     expect(restored.project?.decisions.some((decision) => decision.question === "验证结果应触发哪一项实质迭代？")).toBe(true);
     expect(restored.project?.gates.release.checkHistory[0].status).toBe("pass");
     expect(buildCaseStudy(restored)?.resultLabel).toBe("已验证结果");

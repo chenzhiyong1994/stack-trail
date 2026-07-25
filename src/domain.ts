@@ -17,9 +17,11 @@ export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "t
 export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
-export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration";
 export type GateAccess = "locked" | "active" | "passed";
 export type ValidationOutcome = "success" | "partial" | "blocked";
+export type ValidationPhase = "baseline" | "followup";
+export type IterationResult = "pending" | "improved" | "unchanged" | "regressed";
 
 export interface Diagnosis {
   careerStage: string;
@@ -213,6 +215,24 @@ export interface ValidationSession {
   excluded: boolean;
   exclusionReason: string;
   evidenceId: string;
+  iterationCycleId: string;
+  phase: ValidationPhase;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IterationCycle {
+  id: string;
+  title: string;
+  decisionId: string;
+  baselineSessionIds: string[];
+  followupSessionIds: string[];
+  changeSummary: string;
+  targetDelta: number;
+  status: "retesting" | "concluded";
+  result: IterationResult;
+  reflection: string;
+  conclusionEvidenceId: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -234,6 +254,7 @@ export interface MainProject {
   caseStudy: CaseStudyProfile;
   validationPlan: ValidationPlan;
   validationSessions: ValidationSession[];
+  iterationCycles: IterationCycle[];
   published: boolean;
 }
 
@@ -268,7 +289,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 5;
+  schemaVersion: 6;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -458,13 +479,14 @@ export function createProject(input: CreateProjectInput): MainProject {
       nonIntervention: "",
     },
     validationSessions: [],
+    iterationCycles: [],
     published: false,
   };
 }
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     profile: null,
     warmup: [
       {

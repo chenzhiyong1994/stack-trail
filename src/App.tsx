@@ -198,7 +198,7 @@ function Dashboard({
         <article className="field-card dark">
           <div className="card-kicker"><Database size={17} /> 过程资产</div>
           <div className="big-stat">{state.project?.evidence.length ?? 0}<small> 条证据</small></div>
-          <p>{state.project?.decisions.length ?? 0} 条关键决策 · {state.project?.validationSessions.filter((session) => !session.excluded).length ?? 0} 场行为测试 · {passedGates} / 4 个关卡通过。材料越可回溯，作品集越可信。</p>
+          <p>{state.project?.decisions.length ?? 0} 条关键决策 · {state.project?.validationSessions.filter((session) => !session.excluded).length ?? 0} 场行为测试 · {state.project?.iterationCycles.filter((cycle) => cycle.status === "concluded").length ?? 0} 轮闭环迭代 · {passedGates} / 4 个关卡通过。材料越可回溯，作品集越可信。</p>
           <button className="text-button light" onClick={() => onNavigate("evidence")}>整理成果与决策 <ChevronRight size={16} /></button>
         </article>
         <article className="field-card ruled">
