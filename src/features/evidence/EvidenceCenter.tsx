@@ -5,6 +5,7 @@ import {
   Clock3,
   Compass,
   Database,
+  FlaskConical,
   GitCommit,
   History,
   Link2,
@@ -25,6 +26,7 @@ import {
   type GateId,
 } from "../../domain";
 import { SectionTitle, formatDate, type UpdateState } from "../../components/shared";
+import { ValidationLab } from "../validation/ValidationLab";
 
 const evidenceTypeLabels: Record<EvidenceType, string> = {
   text: "文字记录",
@@ -54,7 +56,7 @@ export function EvidenceCenter({
   state: AppState;
   updateState: UpdateState;
 }) {
-  const [tab, setTab] = useState<"evidence" | "decision" | "version" | "activity">("evidence");
+  const [tab, setTab] = useState<"evidence" | "decision" | "validation" | "version" | "activity">("evidence");
   const [query, setQuery] = useState("");
   const [stanceFilter, setStanceFilter] = useState<"all" | EvidenceStance>("all");
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
@@ -128,6 +130,7 @@ export function EvidenceCenter({
       <div className="asset-tabs" role="group" aria-label="项目记忆视图">
         <button aria-pressed={tab === "evidence"} className={tab === "evidence" ? "active" : ""} onClick={() => setTab("evidence")}><Database size={16} /> 证据库</button>
         <button aria-pressed={tab === "decision"} className={tab === "decision" ? "active" : ""} onClick={() => setTab("decision")}><Compass size={16} /> 决策日志</button>
+        <button aria-pressed={tab === "validation"} className={tab === "validation" ? "active" : ""} onClick={() => setTab("validation")}><FlaskConical size={16} /> 验证实验</button>
         <button aria-pressed={tab === "version"} className={tab === "version" ? "active" : ""} onClick={() => setTab("version")}><GitCommit size={16} /> 版本时间线</button>
         <button aria-pressed={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => setTab("activity")}><History size={16} /> 项目活动</button>
       </div>
@@ -318,6 +321,10 @@ export function EvidenceCenter({
             }) : <div className="empty-state"><Compass size={34} /><h3>还没有关键决策</h3><p>第一次改变范围、流程或优先级时记一条。</p></div>}
           </section>
         </>
+      ) : null}
+
+      {tab === "validation" ? (
+        <ValidationLab state={state} updateState={updateState} onDecisionCreated={() => setTab("decision")} />
       ) : null}
 
       {tab === "version" ? (

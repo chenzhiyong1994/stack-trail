@@ -149,7 +149,7 @@ export function BackupCenter({
               <article className="backup-preview">
                 <header><span>PREVIEW</span><strong>{preview.fileName}</strong><small>{Math.max(1, Math.round(preview.sizeBytes / 1024))} KB · schema v{preview.sourceSchemaVersion || "未知"}</small></header>
                 <h3>{preview.summary.projectTitle}</h3>
-                <div><span>{preview.summary.taskDone}/{preview.summary.taskTotal} 任务</span><span>{preview.summary.passedGates}/4 关卡</span><span>{preview.summary.evidenceCount} 证据</span><span>{preview.summary.decisionCount} 决策</span></div>
+                <div><span>{preview.summary.taskDone}/{preview.summary.taskTotal} 任务</span><span>{preview.summary.passedGates}/4 关卡</span><span>{preview.summary.evidenceCount} 证据</span><span>{preview.summary.decisionCount} 决策</span><span>{preview.summary.validationCount} 场测试</span></div>
                 {preview.warnings.map((warning) => <p key={warning}><AlertTriangle size={13} />{warning}</p>)}
                 <button className="primary wide" onClick={importPreview}>确认导入并保留当前恢复点</button>
               </article>
@@ -164,7 +164,7 @@ export function BackupCenter({
                   <div className="recovery-icon"><RotateCcw size={15} /></div>
                   <div>
                     <strong>{snapshot.label}</strong>
-                    <span>{snapshot.summary.projectTitle} · {snapshot.summary.taskDone}/{snapshot.summary.taskTotal} 任务 · {snapshot.summary.passedGates}/4 关卡</span>
+                    <span>{snapshot.summary.projectTitle} · {snapshot.summary.taskDone}/{snapshot.summary.taskTotal} 任务 · {snapshot.summary.passedGates}/4 关卡 · {snapshot.summary.evidenceCount} 证据 · {snapshot.summary.decisionCount} 决策 · {snapshot.summary.validationCount} 测试</span>
                     <time>{formatDate(snapshot.createdAt)}</time>
                   </div>
                   {pendingRestoreId === snapshot.id ? (

@@ -4,6 +4,7 @@ import {
   defaultProjectPlan,
   emptySubmission,
   gateOrder,
+  getLocalDateInputValue,
   getTaskCompletion,
   type AppState,
   type GateId,
@@ -12,10 +13,11 @@ import {
   type Submission,
 } from "./domain";
 
-const STORAGE_KEY = "stack-trail:v4";
-const TEMP_STORAGE_KEY = "stack-trail:v4:pending";
+const STORAGE_KEY = "stack-trail:v5";
+const TEMP_STORAGE_KEY = "stack-trail:v5:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V4_STORAGE_KEY = "stack-trail:v4";
 const V3_STORAGE_KEY = "stack-trail:v3";
 const V2_STORAGE_KEY = "stack-trail:v2";
 const V1_STORAGE_KEY = "stack-trail:v1";
@@ -29,6 +31,7 @@ export interface StateSummary {
   passedGates: number;
   evidenceCount: number;
   decisionCount: number;
+  validationCount: number;
   published: boolean;
 }
 
@@ -78,6 +81,7 @@ export function summarizeState(state: AppState): StateSummary {
     passedGates: state.project ? gateOrder.filter((id) => state.project!.gates[id].status === "pass").length : 0,
     evidenceCount: state.project?.evidence.length ?? 0,
     decisionCount: state.project?.decisions.length ?? 0,
+    validationCount: state.project?.validationSessions.filter((session) => !session.excluded).length ?? 0,
     published: state.project?.published === true,
   };
 }
@@ -102,7 +106,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
         id: asString(item.id),
         label: asString(item.label, "自动恢复点"),
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 4))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 5))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -111,6 +115,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
               passedGates: Math.max(0, asNumber(item.summary.passedGates)),
               evidenceCount: Math.max(0, asNumber(item.summary.evidenceCount)),
               decisionCount: Math.max(0, asNumber(item.summary.decisionCount)),
+              validationCount: Math.max(0, asNumber(item.summary.validationCount)),
               published: item.summary.published === true,
             }
           : summarizeState(migrateState(JSON.parse(asString(item.data)))),
@@ -202,6 +207,33 @@ function normalizeProject(value: unknown): MainProject | null {
     next30Days: asString(rawCaseStudy.next30Days),
     commercializationPath: asString(rawCaseStudy.commercializationPath),
   };
+  const rawValidationPlan = isRecord(value.validationPlan) ? value.validationPlan : {};
+  project.validationPlan = {
+    hypothesis: asString(rawValidationPlan.hypothesis),
+    task: asString(rawValidationPlan.task),
+    successCriteria: asString(rawValidationPlan.successCriteria),
+    observe: asString(rawValidationPlan.observe),
+    nonIntervention: asString(rawValidationPlan.nonIntervention),
+  };
+  project.validationSessions = Array.isArray(value.validationSessions)
+    ? value.validationSessions.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        participantAlias: asString(item.participantAlias, "匿名参与者"),
+        segment: asString(item.segment),
+        date: asString(item.date, getLocalDateInputValue()),
+        outcome: item.outcome === "success" || item.outcome === "blocked" ? item.outcome : "partial",
+        durationMinutes: Math.max(0, asNumber(item.durationMinutes)),
+        observedBehavior: asString(item.observedBehavior),
+        blocker: asString(item.blocker),
+        quote: asString(item.quote),
+        consentConfirmed: item.consentConfirmed === true,
+        excluded: item.excluded === true,
+        exclusionReason: asString(item.exclusionReason),
+        evidenceId: asString(item.evidenceId),
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+      }))
+    : [];
   project.published = value.published === true;
 
   const rawGates = isRecord(value.gates) ? value.gates : {};
@@ -422,11 +454,12 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 5 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 4 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1、v2、v3 或 v4 备份");
+  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4 或 v5 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -486,7 +519,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     const legacy = tryMigrateSerialized(localStorage.getItem(key));
     if (legacy) {

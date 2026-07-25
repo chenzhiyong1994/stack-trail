@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   completeTask,
   createInitialState,
@@ -7,6 +7,7 @@ import {
   emptySubmission,
   getCurrentTask,
   getNextAction,
+  getLocalDateInputValue,
   getProgress,
   getTaskCompletion,
   getTaskScheduleStatus,
@@ -19,6 +20,13 @@ import {
 import { migrateState } from "./storage";
 
 describe("Stack Trail domain", () => {
+  it("uses the browser's local day for date input defaults", () => {
+    const earlyUtcMorning = new Date("2026-07-25T16:30:00.000Z");
+    vi.spyOn(earlyUtcMorning, "getTimezoneOffset").mockReturnValue(-480);
+
+    expect(getLocalDateInputValue(earlyUtcMorning)).toBe("2026-07-26");
+  });
+
   it("starts with diagnosis as the only next action", () => {
     const state = createInitialState();
     expect(getNextAction(state).label).toBe("完成能力诊断");
@@ -208,7 +216,7 @@ describe("Stack Trail domain", () => {
       tuningIssues: [],
     });
 
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.project?.title).toBe("旧项目");
     expect(migrated.project?.gates.topic.submission.artifact).toBe("旧选题成果");
     expect(migrated.project?.gates.topic.tasks.every((task) => task.status === "done")).toBe(true);
@@ -252,7 +260,7 @@ describe("Stack Trail domain", () => {
     };
 
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.project?.evidence[0]).toMatchObject({ stance: "support", strength: "medium" });
     expect(migrated.project?.decisions[0]).toMatchObject({ status: "active", outcome: "" });
     expect(migrated.project?.activity).toEqual([]);
@@ -273,6 +281,8 @@ describe("Stack Trail domain", () => {
     expect(repaired.project?.gates.topic.tasks[0].submission.versions).toEqual([]);
     expect(repaired.project?.plan.durationWeeks).toBe(8);
     expect(repaired.project?.caseStudy.role).toBe("独立产品构建者");
+    expect(repaired.project?.validationPlan.task).toBe("");
+    expect(repaired.project?.validationSessions).toEqual([]);
   });
 
   it("preserves v0.4 decision drafts, gate history and explicit AI feedback", () => {

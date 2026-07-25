@@ -25,6 +25,7 @@ import {
   markCaseReady,
 } from "./features/portfolio/portfolio-model";
 import { migrateState } from "./storage";
+import { createValidationDecisionDraft, saveValidationSession } from "./features/validation/validation-model";
 
 function completeOnboarding(state: AppState) {
   state.profile = {
@@ -74,20 +75,44 @@ function fillAndCompleteGate(state: AppState, gateId: GateId) {
 
   expect(getNextAction(state).label).toBe(`完成${gate.title}证据预检`);
 
-  const evidence = [1, 2, 3].map((index) =>
-    addEvidence(project, {
-      title: `${gate.title}证据 ${index}`,
-      type: gateId === "release" ? "test" : "interview",
-      url: "",
-      note: `第 ${index} 名目标用户在无讲解条件下留下的可定位行为记录，包含完成情况和实际障碍。`,
-      source: `目标用户 ${index}`,
-      linkedGateId: gateId,
-      linkedTaskId: gate.tasks[Math.min(index - 1, gate.tasks.length - 1)].id,
-      tags: ["完整通关", gateId],
-      stance: "support",
-      strength: "strong",
-    }),
-  );
+  const evidence = gateId === "release"
+    ? (() => {
+        project.validationPlan = {
+          hypothesis: "用户离开项目后无法快速恢复上下文并继续唯一下一步。",
+          task: "从首页找到未完成任务，保存成果并刷新后继续。",
+          successCriteria: "两分钟内不经讲解完成保存并在刷新后恢复。",
+          observe: "观察首次点击、犹豫、回退、求助和刷新后行为。",
+          nonIntervention: "测试者保持沉默，只有隐私或数据风险时中止。",
+        };
+        const sessions = [1, 2, 3].map((index) => saveValidationSession(project, {
+          participantAlias: `U0${index}`,
+          segment: "3–5 年产品经理",
+          date: `2026-07-${20 + index}`,
+          outcome: index === 1 ? "blocked" : index === 2 ? "partial" : "success",
+          durationMinutes: 7 - index,
+          observedBehavior: `参与者 ${index} 在无讲解条件下完成核心任务，记录点击、犹豫、回退和刷新后的恢复行为。`,
+          blocker: index < 3 ? "找不到上次任务入口" : "",
+          quote: "我希望回来时直接知道上次做到哪里。",
+          consentConfirmed: true,
+        }));
+        const draft = createValidationDecisionDraft(project);
+        expect(draft.evidenceIds).toHaveLength(3);
+        return sessions.map((session) => project.evidence.find((item) => item.id === session.evidenceId)!);
+      })()
+    : [1, 2, 3].map((index) =>
+        addEvidence(project, {
+          title: `${gate.title}证据 ${index}`,
+          type: "interview",
+          url: "",
+          note: `第 ${index} 名目标用户在无讲解条件下留下的可定位行为记录，包含完成情况和实际障碍。`,
+          source: `目标用户 ${index}`,
+          linkedGateId: gateId,
+          linkedTaskId: gate.tasks[Math.min(index - 1, gate.tasks.length - 1)].id,
+          tags: ["完整通关", gateId],
+          stance: "support",
+          strength: "strong",
+        }),
+      );
   addDecision(project, {
     gateId,
     taskId: gate.tasks[gate.tasks.length - 1].id,
@@ -161,7 +186,9 @@ describe("complete single-user journey", () => {
     expect(restored.project?.status).toBe("completed");
     expect(getTaskCompletion(restored.project!)).toEqual({ done: 16, total: 16, percent: 100 });
     expect(restored.project?.evidence).toHaveLength(12);
-    expect(restored.project?.decisions).toHaveLength(4);
+    expect(restored.project?.decisions).toHaveLength(5);
+    expect(restored.project?.validationSessions).toHaveLength(3);
+    expect(restored.project?.decisions.some((decision) => decision.question === "验证结果应触发哪一项实质迭代？")).toBe(true);
     expect(restored.project?.gates.release.checkHistory[0].status).toBe("pass");
     expect(buildCaseStudy(restored)?.resultLabel).toBe("已验证结果");
   });

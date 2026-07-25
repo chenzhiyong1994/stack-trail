@@ -7,6 +7,7 @@ import {
   type Gate,
   type MainProject,
 } from "../../domain";
+import { getValidationInsights } from "../validation/validation-model";
 
 export type PortfolioMode = "brief" | "full" | "retro";
 
@@ -66,6 +67,7 @@ export function getCaseReadiness(state: AppState): { percent: number; items: Cas
     { label: "过程成果", ready: gateOrder.some((id) => project.gates[id].tasks.some((task) => task.submission.artifact.trim())), detail: "至少一项任务成果" },
     { label: "强证据", ready: strongEvidence.length > 0, detail: `${strongEvidence.length} 条强证据` },
     { label: "证据化决策", ready: activeDecisions.some((item) => item.evidenceIds.length > 0), detail: `${activeDecisions.length} 条当前决策` },
+    { label: "行为验证", ready: project.validationSessions.filter((session) => !session.excluded).length >= 3, detail: `${project.validationSessions.filter((session) => !session.excluded).length} 场有效测试` },
     { label: "个人贡献", ready: project.caseStudy.personalContribution.trim().length >= 20, detail: "说明你具体承担了什么" },
     { label: "结果与限制", ready: Boolean(project.caseStudy.verifiedOutcome.trim() && project.caseStudy.limitations.trim()), detail: "区分结果、目标和限制" },
     { label: "四关完成", ready: gateOrder.every((id) => project.gates[id].status === "pass"), detail: "全部硬关卡通过" },
@@ -103,6 +105,7 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
   const hasVerifiedOutcome = allPassed && project.caseStudy.verifiedOutcome.trim().length > 0;
   const current = getCurrentTask(project);
   const openIssues = state.tuningIssues.filter((item) => !item.resolved);
+  const validationInsights = getValidationInsights(project);
   const adoptedCoach = state.coachLogs.filter((item) => item.adopted);
   const rejectedCoach = state.coachLogs.filter((item) => item.helpful === false);
 
@@ -142,6 +145,13 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
     build: stageArtifact(project.gates.demo),
     validation: compactLines([
       stageArtifact(project.gates.release),
+      project.validationPlan.task ? `测试任务：${project.validationPlan.task}` : undefined,
+      validationInsights.validCount
+        ? `结构化行为测试：${validationInsights.validCount} 场有效记录；${validationInsights.success} 场独立完成、${validationInsights.partial} 场部分完成、${validationInsights.blocked} 场未完成，独立完成率 ${validationInsights.completionRate}%。`
+        : undefined,
+      validationInsights.repeatedBlockers.length
+        ? `重复阻碍：${validationInsights.repeatedBlockers.map((item) => `${item.label}（${item.count} 次）`).join("；")}`
+        : undefined,
       validationEvidence ? `验证资产：\n${validationEvidence}` : "尚未形成访谈或测试证据。",
     ]),
     iteration: compactLines([

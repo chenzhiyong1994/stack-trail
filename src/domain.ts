@@ -19,6 +19,7 @@ export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
 export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach";
 export type GateAccess = "locked" | "active" | "passed";
+export type ValidationOutcome = "success" | "partial" | "blocked";
 
 export interface Diagnosis {
   careerStage: string;
@@ -190,6 +191,32 @@ export interface CaseStudyProfile {
   commercializationPath: string;
 }
 
+export interface ValidationPlan {
+  hypothesis: string;
+  task: string;
+  successCriteria: string;
+  observe: string;
+  nonIntervention: string;
+}
+
+export interface ValidationSession {
+  id: string;
+  participantAlias: string;
+  segment: string;
+  date: string;
+  outcome: ValidationOutcome;
+  durationMinutes: number;
+  observedBehavior: string;
+  blocker: string;
+  quote: string;
+  consentConfirmed: boolean;
+  excluded: boolean;
+  exclusionReason: string;
+  evidenceId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MainProject {
   id: string;
   title: string;
@@ -205,6 +232,8 @@ export interface MainProject {
   activity: ActivityEvent[];
   portfolioIntro: string;
   caseStudy: CaseStudyProfile;
+  validationPlan: ValidationPlan;
+  validationSessions: ValidationSession[];
   published: boolean;
 }
 
@@ -239,7 +268,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 4;
+  schemaVersion: 5;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -375,7 +404,7 @@ export function defaultProjectPlan(): ProjectPlan {
   return {
     targetUser: "",
     targetOutcome: "",
-    startDate: new Date().toISOString().slice(0, 10),
+    startDate: getLocalDateInputValue(),
     durationWeeks: 8,
     weeklyHours: 8,
     constraints: "",
@@ -421,13 +450,21 @@ export function createProject(input: CreateProjectInput): MainProject {
       next30Days: "",
       commercializationPath: "",
     },
+    validationPlan: {
+      hypothesis: "",
+      task: "",
+      successCriteria: "",
+      observe: "",
+      nonIntervention: "",
+    },
+    validationSessions: [],
     published: false,
   };
 }
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     profile: null,
     warmup: [
       {
@@ -537,16 +574,7 @@ export function runGateCheck(project: MainProject, gateId: GateId): GateCheckSna
     if (nextGate && nextGate.tasks[0].status === "todo") nextGate.tasks[0].status = "doing";
     if (!nextGateId) project.status = "completed";
   } else {
-    const gateIndex = gateOrder.indexOf(gateId);
-    gateOrder.slice(gateIndex + 1).forEach((laterGateId) => {
-      const laterGate = project.gates[laterGateId];
-      if (laterGate.status === "pass") {
-        laterGate.status = "revise";
-        laterGate.passedAt = undefined;
-      }
-    });
-    project.status = "active";
-    project.published = false;
+    invalidateGateAndDownstream(project, gateId, false);
   }
   recordActivity(project, {
     type: "gate",
@@ -556,6 +584,19 @@ export function runGateCheck(project: MainProject, gateId: GateId): GateCheckSna
     createdAt: snapshot.createdAt,
   });
   return snapshot;
+}
+
+export function invalidateGateAndDownstream(project: MainProject, gateId: GateId, includeCurrent = true): void {
+  const gateIndex = gateOrder.indexOf(gateId);
+  gateOrder.slice(includeCurrent ? gateIndex : gateIndex + 1).forEach((affectedGateId) => {
+    const affectedGate = project.gates[affectedGateId];
+    if (affectedGate.status === "pass") {
+      affectedGate.status = "revise";
+      affectedGate.passedAt = undefined;
+    }
+  });
+  project.status = "active";
+  project.published = false;
 }
 
 export function getTaskCompletion(project: MainProject): { done: number; total: number; percent: number } {
@@ -633,6 +674,7 @@ export function addEvidence(project: MainProject, input: EvidenceInput): Evidenc
     createdAt: input.createdAt ?? new Date().toISOString(),
   };
   project.evidence.unshift(item);
+  if (project.gates[item.linkedGateId].status === "pass") invalidateGateAndDownstream(project, item.linkedGateId);
   recordActivity(project, {
     type: "evidence",
     label: `新增证据：${item.title}`,
@@ -677,9 +719,14 @@ export function addDays(date: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+export function getLocalDateInputValue(date = new Date()): string {
+  const localTime = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localTime.toISOString().slice(0, 10);
+}
+
 export function getTaskScheduleStatus(task: ProjectTask, now = new Date()): TaskScheduleStatus {
   if (task.status === "done") return "done";
-  const today = now.toISOString().slice(0, 10);
+  const today = getLocalDateInputValue(now);
   if (task.plannedDate < today) return "overdue";
   if (task.plannedDate === today) return "today";
   return "upcoming";

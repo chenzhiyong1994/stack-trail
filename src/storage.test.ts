@@ -69,7 +69,7 @@ describe("local data safety", () => {
       plan: defaultProjectPlan(),
     });
     createRecoverySnapshot(state, "关卡前安全点");
-    localStorage.setItem("stack-trail:v4", "{broken-json");
+    localStorage.setItem("stack-trail:v5", "{broken-json");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("recovery");
@@ -90,7 +90,7 @@ describe("local data safety", () => {
     } as File;
 
     const preview = await previewBackup(file);
-    expect(preview.state.schemaVersion).toBe(4);
+    expect(preview.state.schemaVersion).toBe(5);
     expect(preview.sourceSchemaVersion).toBe(3);
     expect(preview.warnings[0]).toContain("迁移");
   });
@@ -98,10 +98,10 @@ describe("local data safety", () => {
   it("rejects invalid JSON without changing the current store", async () => {
     const state = createInitialState();
     saveState(state);
-    const before = localStorage.getItem("stack-trail:v4");
+    const before = localStorage.getItem("stack-trail:v5");
     const file = { name: "not-backup.json", size: 8, text: async () => "not-json" } as File;
 
     await expect(previewBackup(file)).rejects.toThrow("未修改当前数据");
-    expect(localStorage.getItem("stack-trail:v4")).toBe(before);
+    expect(localStorage.getItem("stack-trail:v5")).toBe(before);
   });
 });

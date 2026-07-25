@@ -8,7 +8,7 @@
 
 ## 当前版本
 
-v0.6 覆盖：
+v0.7 覆盖：
 
 - 首次引导、轻量能力诊断和人机责任确认；
 - 成长首页、唯一下一步、项目周次与每周复盘；
@@ -38,9 +38,14 @@ v0.6 覆盖：
 - 数据安全中心与 AI 陪练的焦点陷阱、Escape 关闭和触发焦点归还；
 - 运行时错误恢复页与不解析原文的紧急备份；
 - 能力、证据、作品集和恢复中心按需加载，并用固定 gzip 包体预算防止首屏性能回退；
+- 发布关验证实验室：固定待验证假设、真实任务、成功标准、观察重点和不干预规则；
+- 匿名测试场次记录：用户分组、任务结果、实际耗时、行为、阻碍、原话和材料使用确认；
+- 每场测试自动生成支持/中性/反向强证据，排除样本只降权不删除历史；
+- 有效样本、独立完成率和重复阻碍自动汇总，并转成引用原始测试的待完善迭代决策；
+- 验证协议、逐场记录和汇总结论 Markdown 导出，并自动进入完整求职案例；
 - 产品调优日志与 CSV 导出。
 
-当前数据采用 schema v4 的版本化 `localStorage` 持久化，自动兼容并修复 v0.1–v0.3 与字段不完整的 v0.4 备份，适合发起人单人自测。模型密钥只在服务端读取；未配置模型或模型不可用时，应用自动使用静态陪练，任务和 Rubric 不受影响。
+当前数据采用 schema v5 的版本化 `localStorage` 持久化，自动兼容并修复 v0.1–v0.4 与字段不完整的旧备份，适合发起人单人自测。模型密钥只在服务端读取；未配置模型或模型不可用时，应用自动使用静态陪练，任务和 Rubric 不受影响。
 
 ## 本地运行
 
@@ -68,18 +73,19 @@ npm run build
 2. [开发交接说明](docs/development-handoff.md)
 3. [长程开发路线](docs/development-roadmap.md)
 4. [v0.3–v0.5 迭代计划](docs/v0.3-v0.5-iteration-plan.md)
-5. [v0.6 验收清单](docs/v0.6-acceptance.md)
-6. [v0.5 验收清单](docs/v0.5-acceptance.md)
-7. [v0.4 验收清单](docs/v0.4-acceptance.md)
-8. [v0.3 验收清单](docs/v0.3-acceptance.md)
-9. [项目协作规则](AGENTS.md)
+5. [v0.7 验收清单](docs/v0.7-acceptance.md)
+6. [v0.6 验收清单](docs/v0.6-acceptance.md)
+7. [v0.5 验收清单](docs/v0.5-acceptance.md)
+8. [v0.4 验收清单](docs/v0.4-acceptance.md)
+9. [v0.3 验收清单](docs/v0.3-acceptance.md)
+10. [项目协作规则](AGENTS.md)
 
 ## 技术结构
 
 - `src/domain.ts`：项目计划、任务排期、执行活动、证据、决策、关卡蓝图、进度和静态材料预检；
-- `src/storage.ts`：schema v4 本地持久化、v1–v3 迁移、原子写入、备份预检与里程碑恢复；
+- `src/storage.ts`：schema v5 本地持久化、v1–v4 迁移、原子写入、备份预检与里程碑恢复；
 - `src/App.tsx`：应用壳与单人 P0 工作流；
-- `src/components/`、`src/features/`：共享编辑器、首次引导、项目记忆、能力证据和求职案例等领域界面；
+- `src/components/`、`src/features/`：共享编辑器、首次引导、项目记忆、验证实验、能力证据和求职案例等领域界面；
 - `server/ai-adapter.ts`：模型无关的服务端陪练适配与静态降级；
 - `server/index.ts`：AI API 与生产静态托管。
 
