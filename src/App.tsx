@@ -832,7 +832,7 @@ function CoachPanel({
   const [response, setResponse] = useState<{
     content: string;
     source: "model" | "fallback";
-    meta?: { model: string; latencyMs: number; inputTokens?: number; outputTokens?: number };
+    meta?: { model: string; latencyMs: number; inputTokens?: number; outputTokens?: number; contextTruncated?: boolean };
   } | null>(null);
   const [savedLogId, setSavedLogId] = useState<string | null>(null);
   const [helpful, setHelpful] = useState<boolean | undefined>();
@@ -865,12 +865,13 @@ function CoachPanel({
             rubric: context.rubric,
           },
         }),
+        signal: AbortSignal.timeout(25_000),
       });
       if (!result.ok) throw new Error("coach unavailable");
       setResponse((await result.json()) as {
         content: string;
         source: "model" | "fallback";
-        meta: { model: string; latencyMs: number; inputTokens?: number; outputTokens?: number };
+        meta: { model: string; latencyMs: number; inputTokens?: number; outputTokens?: number; contextTruncated?: boolean };
       });
     } catch {
       setResponse({
@@ -903,7 +904,7 @@ function CoachPanel({
             <article>
               <div className="assistant-label"><ActiveIcon size={15} /> {modeConfig[mode].label}<span>{response.source === "model" ? "模型回复" : "静态降级"}</span></div>
               <p>{response.content}</p>
-              {response.meta ? <div className="coach-meta"><span>{response.meta.model}</span><span>{response.meta.latencyMs} ms</span>{response.meta.inputTokens ? <span>{response.meta.inputTokens} → {response.meta.outputTokens ?? 0} tokens</span> : null}</div> : null}
+              {response.meta ? <div className="coach-meta"><span>{response.meta.model}</span><span>{response.meta.latencyMs} ms</span>{response.meta.inputTokens ? <span>{response.meta.inputTokens} → {response.meta.outputTokens ?? 0} tokens</span> : null}{response.meta.contextTruncated ? <span>上下文已按安全上限截断</span> : null}</div> : null}
               <div className="coach-response-actions">
                 <button
                   disabled={Boolean(savedLogId)}

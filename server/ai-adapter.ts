@@ -24,6 +24,7 @@ export interface CoachResponse {
     latencyMs: number;
     inputTokens?: number;
     outputTokens?: number;
+    contextTruncated?: boolean;
   };
 }
 
@@ -33,6 +34,44 @@ const modeInstructions: Record<CoachMode, string> = {
   rubric: "按 Rubric 逐项检查。只使用“通过/需修改”；引用用户提供的证据。证据不足时明确追问，不得猜测。",
   next: "给出一个 30–90 分钟可完成的行动，包含完成定义、所需输入和可以立刻开始的第一步。",
 };
+
+const contextLimits: Record<keyof CoachContext, number> = {
+  project: 200,
+  stage: 200,
+  task: 600,
+  artifact: 12_000,
+  rationale: 6_000,
+  aiContribution: 4_000,
+  evidence: 8_000,
+  rubric: 0,
+};
+
+function prepareRequest(request: CoachRequest): { request: CoachRequest; truncated: boolean } {
+  let truncated = false;
+  const clip = (value: string, maximum: number) => {
+    if (value.length <= maximum) return value;
+    truncated = true;
+    return `${value.slice(0, maximum)}\n\n[上下文超过陪练上限，后续内容未发送]`;
+  };
+  const rubric = request.context.rubric.slice(0, 12).map((item) => clip(item, 400));
+  if (request.context.rubric.length > rubric.length) truncated = true;
+  return {
+    request: {
+      mode: request.mode,
+      context: {
+        project: clip(request.context.project, contextLimits.project),
+        stage: clip(request.context.stage, contextLimits.stage),
+        task: clip(request.context.task, contextLimits.task),
+        artifact: clip(request.context.artifact, contextLimits.artifact),
+        rationale: clip(request.context.rationale, contextLimits.rationale),
+        aiContribution: clip(request.context.aiContribution, contextLimits.aiContribution),
+        evidence: clip(request.context.evidence, contextLimits.evidence),
+        rubric,
+      },
+    },
+    truncated,
+  };
+}
 
 function fallback(request: CoachRequest): string {
   const hasArtifact = request.context.artifact.trim().length >= 40;
@@ -65,30 +104,32 @@ function extractText(payload: unknown): string | null {
 
 export async function runCoach(request: CoachRequest): Promise<CoachResponse> {
   const startedAt = Date.now();
+  const prepared = prepareRequest(request);
+  const safeRequest = prepared.request;
   const apiKey = process.env.AI_API_KEY;
   const model = process.env.AI_MODEL;
   const baseUrl = process.env.AI_BASE_URL ?? "https://api.openai.com/v1";
 
   if (!apiKey || !model) {
     return {
-      content: fallback(request),
+      content: fallback(safeRequest),
       source: "fallback",
-      meta: { model: "static-coach", latencyMs: Date.now() - startedAt },
+      meta: { model: "static-coach", latencyMs: Date.now() - startedAt, contextTruncated: prepared.truncated },
     };
   }
 
   const prompt = [
     "你是 Stack Trail 的项目陪练。你只能围绕当前任务工作，不提供职业认证。",
     "区分事实、推断和建议；提醒用户对隐私材料脱敏。",
-    modeInstructions[request.mode],
-    `项目：${request.context.project}`,
-    `关卡：${request.context.stage}`,
-    `任务：${request.context.task}`,
-    `成果：${request.context.artifact || "未提交"}`,
-    `决策依据：${request.context.rationale || "未提交"}`,
-    `AI 贡献：${request.context.aiContribution || "未提交"}`,
-    `关联证据：${request.context.evidence || "未提交"}`,
-    `Rubric：${request.context.rubric.join("；")}`,
+    modeInstructions[safeRequest.mode],
+    `项目：${safeRequest.context.project}`,
+    `关卡：${safeRequest.context.stage}`,
+    `任务：${safeRequest.context.task}`,
+    `成果：${safeRequest.context.artifact || "未提交"}`,
+    `决策依据：${safeRequest.context.rationale || "未提交"}`,
+    `AI 贡献：${safeRequest.context.aiContribution || "未提交"}`,
+    `关联证据：${safeRequest.context.evidence || "未提交"}`,
+    `Rubric：${safeRequest.context.rubric.join("；")}`,
   ].join("\n\n");
 
   try {
@@ -103,6 +144,7 @@ export async function runCoach(request: CoachRequest): Promise<CoachResponse> {
         input: prompt,
         max_output_tokens: 900,
       }),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error(`model request failed: ${response.status}`);
     const payload = (await response.json()) as {
@@ -118,13 +160,14 @@ export async function runCoach(request: CoachRequest): Promise<CoachResponse> {
         latencyMs: Date.now() - startedAt,
         inputTokens: payload.usage?.input_tokens,
         outputTokens: payload.usage?.output_tokens,
+        contextTruncated: prepared.truncated,
       },
     };
   } catch {
     return {
-      content: `${fallback(request)}\n\n（模型暂时不可用，已切换到静态陪练；本次失败不计入用量。）`,
+      content: `${fallback(safeRequest)}\n\n（模型暂时不可用，已切换到静态陪练；本次失败不计入用量。）`,
       source: "fallback",
-      meta: { model: "static-coach", latencyMs: Date.now() - startedAt },
+      meta: { model: "static-coach", latencyMs: Date.now() - startedAt, contextTruncated: prepared.truncated },
     };
   }
 }
