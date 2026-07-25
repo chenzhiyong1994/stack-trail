@@ -126,6 +126,46 @@ describe("local data safety", () => {
     expect(preview.warnings[0]).toContain("迁移");
   });
 
+  it("discloses reference repairs during backup preview", async () => {
+    const source = createInitialState();
+    source.project = createProject({
+      title: "引用修复预检",
+      summary: "导入前说明自动修复内容",
+      plan: defaultProjectPlan(),
+    });
+    const raw = JSON.parse(JSON.stringify(source)) as Record<string, unknown>;
+    const project = raw.project as Record<string, unknown>;
+    project.evidence = [];
+    project.validationSessions = [{
+      id: "session-1",
+      participantAlias: "U01",
+      segment: "产品经理",
+      date: "2026-07-26",
+      outcome: "blocked",
+      durationMinutes: 5,
+      observedBehavior: "参与者没有找到上次任务入口，需要保留原始记录。",
+      consentConfirmed: true,
+      evidenceId: "missing-evidence",
+      phase: "baseline",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    }];
+    project.outcomeMetrics = [{
+      id: "broken-metric",
+      name: "缺基线指标",
+      measurements: [],
+    }];
+    const text = JSON.stringify(raw);
+    const file = { name: "repair.json", size: text.length, text: async () => text } as File;
+
+    const preview = await previewBackup(file);
+    expect(preview.state.project?.evidence.some((item) => item.id === "missing-evidence")).toBe(true);
+    expect(preview.state.project?.outcomeMetrics).toEqual([]);
+    expect(preview.warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining("恢复 1 条缺失证据"),
+      expect.stringContaining("1 个缺少基线的结果指标"),
+    ]));
+  });
+
   it("rejects invalid JSON without changing the current store", async () => {
     const state = createInitialState();
     saveState(state);

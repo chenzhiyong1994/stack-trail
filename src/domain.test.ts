@@ -326,4 +326,105 @@ describe("Stack Trail domain", () => {
     });
     expect(migrated.project?.gates.topic.checkHistory).toEqual([]);
   });
+
+  it("repairs dangling v7 references without discarding recoverable user records", () => {
+    const state = createInitialState();
+    state.project = createProject({ title: "引用修复", summary: "恢复跨功能关联", plan: defaultProjectPlan() });
+    state.project.validationSessions.push({
+      id: "session-1",
+      participantAlias: "U01",
+      segment: "产品经理",
+      date: "2026-07-26",
+      outcome: "blocked",
+      durationMinutes: 5,
+      observedBehavior: "参与者反复浏览导航但没有找到上次未完成任务。",
+      blocker: "入口不清楚",
+      quote: "",
+      consentConfirmed: true,
+      excluded: false,
+      exclusionReason: "",
+      evidenceId: "missing-session-evidence",
+      iterationCycleId: "cycle-1",
+      phase: "followup",
+      createdAt: "2026-07-26T00:00:00.000Z",
+      updatedAt: "2026-07-26T00:00:00.000Z",
+    });
+    state.project.iterationCycles.push({
+      id: "cycle-1",
+      title: "损坏的已结论轮次",
+      decisionId: "decision-1",
+      baselineSessionIds: ["missing-baseline"],
+      followupSessionIds: ["session-1"],
+      changeSummary: "调整入口",
+      targetDelta: 20,
+      status: "concluded",
+      result: "improved",
+      reflection: "旧结论",
+      conclusionEvidenceId: "missing-conclusion",
+      createdAt: "2026-07-26T00:00:00.000Z",
+      updatedAt: "2026-07-26T00:00:00.000Z",
+    });
+    state.project.outcomeMetrics.push({
+      id: "metric-1",
+      name: "恢复完成率",
+      unit: "%",
+      direction: "increase",
+      targetValue: 80,
+      targetRationale: "达到八成",
+      observationWindow: "两周",
+      baselineMeasurementId: "measurement-1",
+      measurements: [{
+        id: "measurement-1",
+        kind: "baseline",
+        date: "2026-07-26",
+        value: 33,
+        sampleSize: 3,
+        source: "测试记录",
+        note: "迁移前基线",
+        evidenceId: "missing-metric-evidence",
+        excluded: false,
+        exclusionReason: "",
+        createdAt: "2026-07-26T00:00:00.000Z",
+      }],
+      createdAt: "2026-07-26T00:00:00.000Z",
+      updatedAt: "2026-07-26T00:00:00.000Z",
+    });
+    state.project.decisions.push({
+      id: "decision-1",
+      gateId: "release",
+      taskId: "missing-task",
+      question: "是否继续",
+      options: "继续 / 停止",
+      choice: "继续",
+      rationale: "旧依据",
+      evidenceIds: ["missing-reference"],
+      status: "active",
+      outcome: "过期结论",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    });
+    state.project.activity.push({
+      id: "activity-1",
+      type: "outcome",
+      label: "记录结果",
+      detail: "保留活动类型",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    });
+
+    const migrated = migrateState(JSON.parse(JSON.stringify(state)));
+    expect(migrated.project?.evidence.map((item) => item.id)).toEqual(
+      expect.arrayContaining(["missing-session-evidence", "missing-metric-evidence"]),
+    );
+    expect(migrated.project?.iterationCycles[0]).toMatchObject({
+      status: "retesting",
+      result: "pending",
+      conclusionEvidenceId: "",
+    });
+    expect(migrated.project?.decisions[0]).toMatchObject({
+      taskId: "release-plan",
+      evidenceIds: [],
+      status: "draft",
+      outcome: "",
+    });
+    expect(migrated.project?.activity[0].type).toBe("outcome");
+  });
 });

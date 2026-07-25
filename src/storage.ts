@@ -444,7 +444,9 @@ function normalizeProject(value: unknown): MainProject | null {
           item.type === "decision" ||
           item.type === "review" ||
           item.type === "gate" ||
-          item.type === "coach"
+          item.type === "coach" ||
+          item.type === "iteration" ||
+          item.type === "outcome"
             ? item.type
             : "task",
         label: asString(item.label),
@@ -454,6 +456,117 @@ function normalizeProject(value: unknown): MainProject | null {
         createdAt: asString(item.createdAt, new Date().toISOString()),
       }))
     : [];
+
+  project.evidence.forEach((evidence) => {
+    const gate = project.gates[evidence.linkedGateId];
+    if (!gate.tasks.some((task) => task.id === evidence.linkedTaskId)) {
+      evidence.linkedTaskId = gate.tasks[0].id;
+    }
+  });
+  const evidenceIds = new Set(project.evidence.map((evidence) => evidence.id));
+  const pushRecoveredEvidence = (
+    id: string,
+    title: string,
+    note: string,
+    source: string,
+    taskId: string,
+    stance: "support" | "contradict" | "neutral",
+    strength: "weak" | "strong",
+    createdAt: string,
+  ) => {
+    if (evidenceIds.has(id)) return;
+    project.evidence.push({
+      id,
+      title,
+      type: "test",
+      url: "",
+      note,
+      source,
+      linkedGateId: "release",
+      linkedTaskId: taskId,
+      tags: ["迁移修复"],
+      stance,
+      strength,
+      createdAt,
+    });
+    evidenceIds.add(id);
+  };
+  project.validationSessions.forEach((session) => {
+    if (!session.evidenceId) session.evidenceId = crypto.randomUUID();
+    pushRecoveredEvidence(
+      session.evidenceId,
+      `${session.phase === "followup" ? "迭代复测" : "可用性测试"} · ${session.participantAlias}`,
+      `迁移恢复的行为记录：${session.observedBehavior}${session.blocker ? `\n主要阻碍：${session.blocker}` : ""}`,
+      session.participantAlias,
+      session.phase === "followup" ? "release-iterate" : "release-test",
+      session.outcome === "success" ? "support" : session.outcome === "blocked" ? "contradict" : "neutral",
+      session.excluded ? "weak" : "strong",
+      session.createdAt,
+    );
+  });
+  project.outcomeMetrics.forEach((metric) => {
+    const baseline = metric.measurements.find((measurement) => measurement.id === metric.baselineMeasurementId)!;
+    metric.measurements.forEach((measurement) => {
+      if (!measurement.evidenceId) measurement.evidenceId = crypto.randomUUID();
+      const directionSign = metric.direction === "increase" ? 1 : -1;
+      const movement = (measurement.value - baseline.value) * directionSign;
+      pushRecoveredEvidence(
+        measurement.evidenceId,
+        `${measurement.kind === "baseline" ? "结果基线" : "结果检查点"} · ${metric.name}`,
+        `迁移恢复的测量：${measurement.value}${metric.unit}，样本量 ${measurement.sampleSize}。\n${measurement.note}`,
+        measurement.source,
+        "release-story",
+        measurement.kind === "baseline" ? "neutral" : movement > 0 ? "support" : movement < 0 ? "contradict" : "neutral",
+        measurement.excluded ? "weak" : "strong",
+        measurement.createdAt,
+      );
+    });
+  });
+  project.iterationCycles.forEach((cycle) => {
+    cycle.baselineSessionIds = cycle.baselineSessionIds.filter((id) =>
+      project.validationSessions.some((session) => session.id === id && session.phase === "baseline"),
+    );
+    cycle.followupSessionIds = cycle.followupSessionIds.filter((id) =>
+      project.validationSessions.some((session) => session.id === id),
+    );
+    cycle.followupSessionIds.forEach((id) => {
+      const session = project.validationSessions.find((item) => item.id === id)!;
+      session.phase = "followup";
+      session.iterationCycleId = cycle.id;
+    });
+    if (
+      cycle.status === "concluded" &&
+      (cycle.baselineSessionIds.length < 3 ||
+        cycle.followupSessionIds.length < 3 ||
+        !evidenceIds.has(cycle.conclusionEvidenceId))
+    ) {
+      cycle.status = "retesting";
+      cycle.result = "pending";
+      cycle.reflection = "";
+      cycle.conclusionEvidenceId = "";
+      const decision = project.decisions.find((item) => item.id === cycle.decisionId);
+      if (decision) decision.outcome = "";
+    }
+  });
+  project.decisions.forEach((decision) => {
+    decision.evidenceIds = decision.evidenceIds.filter((id) => evidenceIds.has(id));
+    const gate = project.gates[decision.gateId];
+    if (!gate.tasks.some((task) => task.id === decision.taskId)) decision.taskId = gate.tasks[0].id;
+    if (decision.status === "active" && !decision.evidenceIds.length) decision.status = "draft";
+  });
+  const decisionIds = new Set(project.decisions.map((decision) => decision.id));
+  const taskIds = new Set(gateOrder.flatMap((gateId) => project.gates[gateId].tasks.map((task) => task.id)));
+  project.weeklyReviews.forEach((review) => {
+    review.taskIds = review.taskIds.filter((id) => taskIds.has(id));
+    review.evidenceIds = review.evidenceIds.filter((id) => evidenceIds.has(id));
+    review.decisionIds = review.decisionIds.filter((id) => decisionIds.has(id));
+  });
+  gateOrder.forEach((gateId) => {
+    project.gates[gateId].checkHistory.forEach((check) => {
+      check.linkedEvidenceIds = check.linkedEvidenceIds.filter((id) => evidenceIds.has(id));
+      check.completedTaskIds = check.completedTaskIds.filter((id) => taskIds.has(id));
+    });
+  });
   return project;
 }
 
@@ -729,6 +842,37 @@ export async function previewBackup(file: File): Promise<BackupPreview> {
     warnings.push("项目完成状态与关卡状态不一致，导入后会保留材料并要求复查");
     state.project.status = "active";
     state.project.published = false;
+  }
+  const rawProject = isRecord(raw) && isRecord(raw.project) ? raw.project : null;
+  if (rawProject && state.project) {
+    const rawEvidenceIds = new Set(
+      Array.isArray(rawProject.evidence)
+        ? rawProject.evidence
+            .filter(isRecord)
+            .map((evidence) => asString(evidence.id))
+            .filter(Boolean)
+        : [],
+    );
+    const recoveredEvidenceIds = new Set([
+      ...state.project.validationSessions.map((session) => session.evidenceId),
+      ...state.project.outcomeMetrics.flatMap((metric) =>
+        metric.measurements.map((measurement) => measurement.evidenceId),
+      ),
+    ].filter((id) => id && !rawEvidenceIds.has(id)));
+    if (recoveredEvidenceIds.size) {
+      warnings.push(`已从测试或测量记录恢复 ${recoveredEvidenceIds.size} 条缺失证据`);
+    }
+    const rawConcludedCycles = Array.isArray(rawProject.iterationCycles)
+      ? rawProject.iterationCycles.filter((cycle) => isRecord(cycle) && cycle.status === "concluded").length
+      : 0;
+    const concludedCycles = state.project.iterationCycles.filter((cycle) => cycle.status === "concluded").length;
+    if (concludedCycles < rawConcludedCycles) {
+      warnings.push(`${rawConcludedCycles - concludedCycles} 个复测结论引用不完整，已回到复测中`);
+    }
+    const rawMetricCount = Array.isArray(rawProject.outcomeMetrics) ? rawProject.outcomeMetrics.length : 0;
+    if (state.project.outcomeMetrics.length < rawMetricCount) {
+      warnings.push(`${rawMetricCount - state.project.outcomeMetrics.length} 个缺少基线的结果指标未导入`);
+    }
   }
   return {
     state,
