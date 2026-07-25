@@ -10,7 +10,7 @@ import {
 import { getIterationComparison, getValidationInsights } from "../validation/validation-model";
 import { getOutcomeMetricSummary } from "../outcomes/outcome-model";
 
-export type PortfolioMode = "brief" | "full" | "retro";
+export type PortfolioMode = "brief" | "full" | "retro" | "defense";
 
 export interface CaseReadinessItem {
   label: string;
@@ -28,6 +28,8 @@ export interface CaseStudyView {
   background: string;
   problem: string;
   constraints: string;
+  deliveryScope: string;
+  businessLoop: string;
   solution: string;
   build: string;
   validation: string;
@@ -146,6 +148,28 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       `- ${metric.name}：${summary.baseline.value}${metric.unit} → ${summary.latest.value}${metric.unit}（${summary.change >= 0 ? "+" : ""}${summary.change}${metric.unit}），目标 ${metric.targetValue}${metric.unit}，n=${summary.latest.sampleSize}，来源：${summary.latest.source}`,
     )
     .join("\n");
+  const deliveryScope = gateOrder
+    .map((gateId) => {
+      const gate = project.gates[gateId];
+      const completed = gate.tasks.filter((task) => task.status === "done").length;
+      const taskTitles = gate.tasks.map((task) => task.title).join("、");
+      return `- ${gate.title}（${completed}/${gate.tasks.length}）：${taskTitles}`;
+    })
+    .join("\n");
+  const businessLoop = compactLines([
+    `目标用户：${project.plan.targetUser || "待补充"}。`,
+    `触发问题：${project.summary || "待补充项目问题"}`,
+    `核心交付：从问题证据、方案取舍和可运行 Demo，推进到“${project.validationPlan.task || "目标用户独立完成核心任务"}”。`,
+    validationInsights.validCount
+      ? `验证反馈：已记录 ${validationInsights.validCount} 场有效行为测试，以 ${validationInsights.completionRate}% 独立完成率和重复阻碍决定下一轮。`
+      : `验证反馈：以“${project.plan.successSignal || "目标用户独立完成核心任务"}”作为成功信号，记录行为而非满意度。`,
+    concludedCycles.length
+      ? `迭代回路：已有 ${concludedCycles.length} 轮“基线 → 实质改动 → 复测 → 结论”，结果继续回写证据和决策。`
+      : "迭代回路：测试证据触发决策，锁定基线和实质改动后复测；未形成复测结论前不宣称闭环有效。",
+    measuredOutcomes.length
+      ? `交付之后：用 ${measuredOutcomes.map(({ metric }) => metric.name).join("、")} 继续追踪用户结果。`
+      : "交付之后：建立带来源的结果指标，再判断产品是否真正改变用户结果。",
+  ]);
 
   return {
     title: project.title,
@@ -165,6 +189,8 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       project.plan.constraints ? `已知约束：${project.plan.constraints}` : undefined,
       project.plan.nonGoals ? `本轮不做：${project.plan.nonGoals}` : undefined,
     ]),
+    deliveryScope,
+    businessLoop,
     solution: stageArtifact(project.gates.solution),
     build: stageArtifact(project.gates.demo),
     validation: compactLines([
@@ -296,6 +322,68 @@ ${view.next30Days}
 ## 商业化机会（条件式假设）
 
 ${view.commercializationPath}`;
+  }
+
+  if (mode === "defense") {
+    return `# ${view.title}｜项目答辩提纲
+
+${view.intro}
+
+${boundary}
+
+## 01 一分钟项目主张
+
+${view.background}
+
+**当前结果状态：** ${view.result}
+
+## 02 用户产品如何形成业务闭环
+
+${view.businessLoop}
+
+## 03 功能范围与交付深度
+
+${view.deliveryScope}
+
+### 本轮约束与非目标
+
+${view.constraints}
+
+## 04 哪些判断被证据改变
+
+${view.iteration}
+
+## 05 如何验证功能不是“做出来就算完成”
+
+${view.validation}
+
+### 结果与测量
+
+${view.result}
+
+## 06 我完成了哪些全链路工作
+
+${view.personalContribution}
+
+### AI 如何参与、我如何验收
+
+${view.aiContribution}
+
+## 07 下一轮迭代与运营计划
+
+${view.next30Days}
+
+## 08 如果有机会，如何推进商业化
+
+${view.commercializationPath}
+
+## 09 当前不能宣称什么
+
+${view.limitations}
+
+## 10 可回查证据
+
+${evidenceMarkdown(view.evidence)}`;
   }
 
   return `# ${view.title}

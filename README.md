@@ -8,7 +8,7 @@
 
 ## 当前版本
 
-v0.9.2 覆盖：
+v0.10 覆盖：
 
 - 首次引导、轻量能力诊断和人机责任确认；
 - 成长首页、唯一下一步、项目周次与每周复盘；
@@ -28,8 +28,9 @@ v0.9.2 覆盖：
 - 完成任务、证据、决策、关卡检查和 AI 操作统一形成项目活动时间线；
 - 基于任务、通过关卡、强证据、有效决策和版本的能力证据图谱，自评只作为起点而不作为能力证明；
 - 能力维度的证据覆盖、冲突提示、证据索引和下一项目训练建议；
-- 从项目约定、关卡、决策和证据生成的求职案例，并提供 3 分钟速览、完整案例与项目复盘三种叙事；
+- 从项目约定、关卡、决策和证据生成的求职案例，并提供 3 分钟速览、完整案例、项目复盘与项目答辩四种叙事；
 - 个人贡献、AI 贡献、验证结果、已知限制、30 天计划与条件式商业化假设的案例校准；
+- 自动生成面向招聘沟通的业务闭环、四关功能范围、全链路交付、下一轮运营计划与商业化前置条件，并可导出独立答辩稿；
 - 对案例中的事实、推断和待验证结果明确标记，四关未通过时不会把目标结果包装成已验证结果；
 - 任务与关卡顺序保护，未来关卡不能提前完成；早期关卡回归会使下游结论和作品集就绪失效但不删除材料；
 - 可预检的 JSON 导入、受保护手动安全点、5 个滚动自动里程碑，以及恢复操作前自动快照；
@@ -84,16 +85,17 @@ npm run build
 2. [开发交接说明](docs/development-handoff.md)
 3. [长程开发路线](docs/development-roadmap.md)
 4. [v0.3–v0.5 迭代计划](docs/v0.3-v0.5-iteration-plan.md)
-5. [v0.9.2 存储韧性审计](docs/v0.9.2-resilience-audit.md)
-6. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
-7. [v0.9 验收清单](docs/v0.9-acceptance.md)
-8. [v0.8 验收清单](docs/v0.8-acceptance.md)
-9. [v0.7 验收清单](docs/v0.7-acceptance.md)
-10. [v0.6 验收清单](docs/v0.6-acceptance.md)
-11. [v0.5 验收清单](docs/v0.5-acceptance.md)
-12. [v0.4 验收清单](docs/v0.4-acceptance.md)
-13. [v0.3 验收清单](docs/v0.3-acceptance.md)
-14. [项目协作规则](AGENTS.md)
+5. [v0.10 验收清单](docs/v0.10-acceptance.md)
+6. [v0.9.2 存储韧性审计](docs/v0.9.2-resilience-audit.md)
+7. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
+8. [v0.9 验收清单](docs/v0.9-acceptance.md)
+9. [v0.8 验收清单](docs/v0.8-acceptance.md)
+10. [v0.7 验收清单](docs/v0.7-acceptance.md)
+11. [v0.6 验收清单](docs/v0.6-acceptance.md)
+12. [v0.5 验收清单](docs/v0.5-acceptance.md)
+13. [v0.4 验收清单](docs/v0.4-acceptance.md)
+14. [v0.3 验收清单](docs/v0.3-acceptance.md)
+15. [项目协作规则](AGENTS.md)
 
 ## 技术结构
 

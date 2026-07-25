@@ -21,6 +21,7 @@ const modeLabels: Record<PortfolioMode, { label: string; hint: string }> = {
   brief: { label: "3 分钟速览", hint: "快速理解问题、判断、结果与贡献" },
   full: { label: "完整案例", hint: "展示全链路交付与证据" },
   retro: { label: "项目复盘", hint: "说明变化、限制与下一轮计划" },
+  defense: { label: "项目答辩", hint: "讲清业务闭环、功能范围与推进计划" },
 };
 
 export function Portfolio({
@@ -69,7 +70,7 @@ export function Portfolio({
 
   return (
     <div className="page portfolio-page">
-      <SectionTitle eyebrow="JOB-READY CASE" title="同一份项目，讲清三种故事" description="速览证明判断，完整案例证明全链路，复盘证明你能从结果继续迭代。所有结论都保留验证状态。" />
+      <SectionTitle eyebrow="JOB-READY CASE" title="同一份项目，讲清四种故事" description="速览证明判断，完整案例证明全链路，复盘证明学习，答辩则直面业务闭环、功能范围与推进计划。所有结论都保留验证状态。" />
 
       <section className="case-toolbar">
         <div className="case-modes" role="group" aria-label="案例叙事模式">
@@ -199,6 +200,39 @@ export function Portfolio({
               <section>
                 <span className="case-index">06</span>
                 <div><small>COMMERCIALIZATION HYPOTHESIS</small><h2>有机会时，如何逐步验证商业化</h2><div className="future-plan commercial"><Lightbulb size={21} /><p>{view.commercializationPath}</p></div></div>
+              </section>
+            </>
+          ) : null}
+
+          {mode === "defense" ? (
+            <>
+              <section className="defense-thesis">
+                <span className="case-index">01</span>
+                <div><small>ONE-MINUTE THESIS</small><h2>我交付的是一条可验证的用户闭环</h2><p>{view.background}</p><div className="result-title"><em className={view.resultLabel === "已验证结果" ? "verified" : "target"}>{view.resultLabel}</em></div><p>{view.result}</p></div>
+              </section>
+              <section>
+                <span className="case-index">02</span>
+                <div><small>BUSINESS LOOP</small><h2>用户价值如何流动并回到下一轮决策</h2><div className="future-plan"><Target size={21} /><p>{view.businessLoop}</p></div></div>
+              </section>
+              <section>
+                <span className="case-index">03</span>
+                <div><small>FUNCTION SCOPE</small><h2>功能丰富度来自完整交付，不是功能堆砌</h2><p>{view.deliveryScope}</p><h3>本轮边界</h3><p>{view.constraints}</p></div>
+              </section>
+              <section>
+                <span className="case-index">04</span>
+                <div><small>VALIDATION & ITERATION</small><h2>做出来之后，如何证明、修改和继续追踪</h2><p>{view.validation}</p><h3>证据触发的改版</h3><p>{view.iteration}</p></div>
+              </section>
+              <section>
+                <span className="case-index">05</span>
+                <div><small>END-TO-END DELIVERY</small><h2>我承担的全链路交付与 AI 边界</h2><p>{view.personalContribution}</p><h3 className="ai-contribution-title"><Bot size={17} /> AI 贡献与人工验收</h3><p>{view.aiContribution}</p></div>
+              </section>
+              <section>
+                <span className="case-index">06</span>
+                <div><small>NEXT ITERATION</small><h2>下一轮迭代与运营计划</h2><div className="future-plan"><MapIcon size={21} /><p>{view.next30Days}</p></div></div>
+              </section>
+              <section>
+                <span className="case-index">07</span>
+                <div><small>COMMERCIALIZATION GATES</small><h2>有机会时，先验证条件再扩张</h2><div className="future-plan commercial"><Lightbulb size={21} /><p>{view.commercializationPath}</p></div><div className="boundary-card"><AlertTriangle size={18} /><p>{view.limitations}</p></div></div>
               </section>
             </>
           ) : null}

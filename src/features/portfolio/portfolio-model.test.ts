@@ -55,7 +55,7 @@ describe("portfolio model", () => {
     expect(view?.limitations).toContain("不应表述为已实现业务效果");
   });
 
-  it("builds three distinct narratives from the same project memory", () => {
+  it("builds four distinct narratives from the same project memory", () => {
     const state = createCaseState();
     state.project!.caseStudy.personalContribution = "独立完成用户访谈、范围取舍、核心流程、Demo 构建和可用性验证。";
     state.project!.caseStudy.limitations = "当前样本只覆盖区域经理，尚未验证店长场景。";
@@ -63,6 +63,7 @@ describe("portfolio model", () => {
     const brief = buildPortfolioMarkdown(state, "brief");
     const full = buildPortfolioMarkdown(state, "full");
     const retro = buildPortfolioMarkdown(state, "retro");
+    const defense = buildPortfolioMarkdown(state, "defense");
 
     expect(brief).toContain("3 分钟项目速览");
     expect(brief).toContain("最近活动");
@@ -70,6 +71,11 @@ describe("portfolio model", () => {
     expect(full).toContain("强证据");
     expect(retro).toContain("未来 30 天");
     expect(retro).toContain("商业化机会（条件式假设）");
+    expect(defense).toContain("项目答辩提纲");
+    expect(defense).toContain("用户产品如何形成业务闭环");
+    expect(defense).toContain("功能范围与交付深度");
+    expect(defense).toContain("下一轮迭代与运营计划");
+    expect(defense).toContain("不建设运营后台");
   });
 
   it("uses evidence-backed readiness instead of task count alone", () => {
