@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -37,7 +37,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  abilityDimensions,
   completeTask,
   createProject,
   defaultProjectPlan,
@@ -53,11 +52,8 @@ import {
   recordActivity,
   runGateCheck,
   snapshotSubmission,
-  type AbilityDimension,
   type AppState,
   type CoachLog,
-  type EvidenceType,
-  type Gate,
   type GateId,
   type ProjectPlan,
   type Submission,
@@ -66,6 +62,8 @@ import {
 import { SectionTitle, StatusPill, SubmissionEditor, formatDate, type UpdateState } from "./components/shared";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { EvidenceCenter as EvidenceCenterV04 } from "./features/evidence/EvidenceCenter";
+import { Portfolio as PortfolioV05 } from "./features/portfolio/Portfolio";
+import { AbilityMap as AbilityMapV05 } from "./features/ability/AbilityMap";
 import { cloneState } from "./state";
 import { downloadBackup, loadState, parseBackup, saveState } from "./storage";
 
@@ -735,146 +733,6 @@ function ProjectWorkspace({
   );
 }
 
-const evidenceTypeLabels: Record<EvidenceType, string> = {
-  text: "文字记录",
-  link: "外部链接",
-  image: "截图/图片",
-  file: "文件",
-  interview: "访谈",
-  test: "测试记录",
-};
-
-function AbilityMap({ state }: { state: AppState }) {
-  const evidenceByAbility = useMemo(() => {
-    const map = new Map<AbilityDimension, Array<{ gate: Gate; taskCount: number; evidenceCount: number }>>();
-    abilityDimensions.forEach((ability) => map.set(ability, []));
-    if (state.project) {
-      gateOrder.forEach((id) => {
-        const gate = state.project!.gates[id];
-        const taskCount = gate.tasks.filter((task) => task.status === "done").length;
-        const evidenceCount = state.project!.evidence.filter((item) => item.linkedGateId === id).length;
-        if (gate.status === "pass" || taskCount > 0 || evidenceCount > 0) {
-          gate.abilities.forEach((ability) => map.get(ability)?.push({ gate, taskCount, evidenceCount }));
-        }
-      });
-    }
-    return map;
-  }, [state.project]);
-
-  return (
-    <div className="page">
-      <SectionTitle eyebrow="EVIDENCE MAP" title="能力不是分数，是可回溯的证据" description="诊断只是起点假设；只有通过关卡的真实材料，才会成为能力变化依据。" />
-      <section className="ability-board">
-        <div className="ability-legend"><span>基线</span><i /> <span>项目证据支持</span><i className="evidence" /></div>
-        {abilityDimensions.map((ability, index) => {
-          const base = state.profile?.diagnosis.scores[ability] ?? 0;
-          const evidence = evidenceByAbility.get(ability) ?? [];
-          const hasPassedGate = evidence.some((item) => item.gate.status === "pass");
-          const supportedLevel = Math.min(2, Math.max(base, hasPassedGate ? 2 : evidence.length ? 1 : base));
-          return (
-            <article className="ability-row" key={ability}>
-              <div className="ability-name"><span>0{index + 1}</span><strong>{ability}</strong></div>
-              <div className="ability-scale">
-                {[0, 1, 2, 3, 4].map((level) => (
-                  <div className={`${level <= base ? "baseline" : ""} ${level <= supportedLevel && evidence.length ? "supported" : ""}`} key={level}>
-                    <span>L{level}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="ability-evidence">
-                {evidence.length ? evidence.map(({ gate, taskCount, evidenceCount }) => <span key={gate.id}>{gate.status === "pass" ? <Check size={12} /> : <Database size={12} />} {gate.title} · {taskCount}/4 任务 · {evidenceCount} 证据</span>) : <em>等待项目证据</em>}
-              </div>
-            </article>
-          );
-        })}
-      </section>
-      <div className="honesty-note"><Compass size={20} /><div><strong>能力说明</strong><p>单个项目最多支持 L1–L2；L3–L4 需要在不同场景重复完成。这里不生成缺少依据的综合分。</p></div></div>
-    </div>
-  );
-}
-
-function Portfolio({
-  state,
-  updateState,
-}: {
-  state: AppState;
-  updateState: UpdateState;
-}) {
-  if (!state.project) {
-    return <div className="page"><SectionTitle eyebrow="PORTFOLIO" title="作品集会从项目过程自然生长" description="创建个人主项目并留下成果后，这里会自动汇总，而不是要求你重复填写。" /><div className="empty-state"><FileText size={38} /><h3>暂无项目材料</h3><p>先创建主项目。</p></div></div>;
-  }
-  const project = state.project;
-  const allPassed = gateOrder.every((id) => project.gates[id].status === "pass");
-  const exportMarkdown = () => {
-    const gateSections = gateOrder.map((id, index) => {
-      const gate = project.gates[id];
-      const taskSections = gate.tasks.map((task) => `### ${task.title}\n\n${task.submission.artifact || "尚未记录成果"}\n\n**决策依据：** ${task.submission.rationale || "待补充"}\n\n**人机分工：** ${task.submission.aiContribution || "待补充"}`).join("\n\n");
-      return `## 0${index + 1} ${gate.title}：${gate.question}\n\n${taskSections}`;
-    }).join("\n\n");
-    const decisions = project.decisions.map((item) => `- **${item.question}**：${item.choice}。${item.rationale}`).join("\n") || "- 尚未记录";
-    const evidence = project.evidence.map((item) => `- [${evidenceTypeLabels[item.type]}] ${item.title}：${item.note}${item.url ? `（${item.url}）` : ""}`).join("\n") || "- 尚未记录";
-    const markdown = `# ${project.title}\n\n${project.portfolioIntro || project.summary}\n\n## 项目约定\n\n- 目标用户：${project.plan.targetUser}\n- 目标结果：${project.plan.targetOutcome}\n- 周期：${project.plan.durationWeeks} 周，每周约 ${project.plan.weeklyHours} 小时\n- 成功信号：${project.plan.successSignal}\n- 本轮不做：${project.plan.nonGoals}\n\n${gateSections}\n\n## 关键决策\n\n${decisions}\n\n## 验证证据\n\n${evidence}\n\n## 诚实边界\n\n本案例由独立产品构建者完成；AI 仅用于辅助分析与表达，事实核验、范围取舍和最终验收由作者负责。\n`;
-    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${project.title.replace(/[\\/:*?"<>|]/g, "-")}-case-study.md`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  return (
-    <div className="page">
-      <SectionTitle eyebrow="PORTFOLIO CASE" title="把过程证据整理成可信故事" description="内容直接来自四个关卡；你只需补充开场叙事，并确认哪些信息适合公开。" />
-      <div className="portfolio-layout">
-        <aside className="portfolio-editor">
-          <span className="eyebrow">EDITOR</span>
-          <label>案例开场<textarea value={project.portfolioIntro} onChange={(event) => updateState((draft) => { draft.project!.portfolioIntro = event.target.value; })} placeholder="为什么是这个问题？你希望读者先理解什么？" /></label>
-          <div className="portfolio-checks">
-            {gateOrder.map((id) => <div key={id}>{project.gates[id].status === "pass" ? <Check size={15} /> : <span />} {project.gates[id].title}材料</div>)}
-          </div>
-          <button
-            className="primary wide"
-            disabled={!allPassed || project.portfolioIntro.trim().length < 30}
-            onClick={() => updateState((draft) => { draft.project!.published = true; })}
-          >
-            {project.published ? "更新作品集版本" : "标记作品集已就绪"} <ArrowRight size={17} />
-          </button>
-          <button className="secondary wide portfolio-export" onClick={exportMarkdown}><Download size={16} /> 导出 Markdown 案例</button>
-          {!allPassed ? <small className="form-help">四个硬关卡全部通过后才可标记就绪。</small> : null}
-        </aside>
-        <article className="portfolio-preview">
-          <header>
-            <span>STACK TRAIL / CASE 01</span>
-            <h1>{project.title}</h1>
-            <p>{project.portfolioIntro || project.summary}</p>
-            <div className="portfolio-meta"><span>角色：独立产品构建者</span><span>周期：{project.plan.durationWeeks} 周</span><span>任务：{getTaskCompletion(project).done} / 16</span><span>状态：{project.published ? "已就绪" : "整理中"}</span></div>
-          </header>
-          {gateOrder.map((id, index) => {
-            const gate = project.gates[id];
-            return (
-              <section key={id}>
-                <span className="case-index">0{index + 1}</span>
-                <div><small>{gate.title}</small><h2>{gate.question}</h2><p>{gate.submission.artifact || "该阶段尚未留下成果。"}</p>
-                {gate.submission.rationale ? <blockquote>关键取舍：{gate.submission.rationale}</blockquote> : null}
-                {gate.submission.aiContribution ? <p className="ai-note"><Bot size={15} /> 人机分工：{gate.submission.aiContribution}</p> : null}</div>
-              </section>
-            );
-          })}
-          <section>
-            <span className="case-index">05</span>
-            <div><small>DECISIONS & EVIDENCE</small><h2>取舍与验证资产</h2>
-              <p>本项目累计记录 {project.decisions.length} 条关键决策、{project.evidence.length} 条结构化证据和 {state.coachLogs.length} 条 AI 陪练记录。</p>
-              {project.decisions.slice(0, 3).map((decision) => <blockquote key={decision.id}>{decision.question} → {decision.choice}<br />依据：{decision.rationale}</blockquote>)}
-              {project.evidence.slice(0, 5).map((item) => <p className="portfolio-evidence" key={item.id}><Database size={14} /> {item.title} · {evidenceTypeLabels[item.type]}</p>)}
-            </div>
-          </section>
-        </article>
-      </div>
-    </div>
-  );
-}
-
 function TuningLog({
   state,
   updateState,
@@ -1168,8 +1026,8 @@ export default function App() {
     warmup: <Warmup state={state} updateState={updateState} openCoach={openCoach} />,
     project: <ProjectWorkspace state={state} updateState={updateState} openCoach={openCoach} />,
     evidence: <EvidenceCenterV04 state={state} updateState={updateState} />,
-    ability: <AbilityMap state={state} />,
-    portfolio: <Portfolio state={state} updateState={updateState} />,
+    ability: <AbilityMapV05 state={state} />,
+    portfolio: <PortfolioV05 state={state} updateState={updateState} />,
     tuning: <TuningLog state={state} updateState={updateState} />,
   }[view];
 

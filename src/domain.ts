@@ -180,6 +180,15 @@ export interface ActivityEvent {
   createdAt: string;
 }
 
+export interface CaseStudyProfile {
+  role: string;
+  personalContribution: string;
+  verifiedOutcome: string;
+  limitations: string;
+  next30Days: string;
+  commercializationPath: string;
+}
+
 export interface MainProject {
   id: string;
   title: string;
@@ -194,6 +203,7 @@ export interface MainProject {
   weeklyReviews: WeeklyReview[];
   activity: ActivityEvent[];
   portfolioIntro: string;
+  caseStudy: CaseStudyProfile;
   published: boolean;
 }
 
@@ -228,7 +238,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 3;
+  schemaVersion: 4;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -395,13 +405,21 @@ export function createProject(input: CreateProjectInput): MainProject {
     weeklyReviews: [],
     activity: [],
     portfolioIntro: "",
+    caseStudy: {
+      role: "独立产品构建者",
+      personalContribution: "",
+      verifiedOutcome: "",
+      limitations: "",
+      next30Days: "",
+      commercializationPath: "",
+    },
     published: false,
   };
 }
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     profile: null,
     warmup: [
       {

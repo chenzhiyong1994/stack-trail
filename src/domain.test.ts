@@ -188,7 +188,7 @@ describe("Stack Trail domain", () => {
       tuningIssues: [],
     });
 
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.project?.title).toBe("旧项目");
     expect(migrated.project?.gates.topic.submission.artifact).toBe("旧选题成果");
     expect(migrated.project?.gates.topic.tasks.every((task) => task.status === "done")).toBe(true);
@@ -232,7 +232,7 @@ describe("Stack Trail domain", () => {
     };
 
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.project?.evidence[0]).toMatchObject({ stance: "support", strength: "medium" });
     expect(migrated.project?.decisions[0]).toMatchObject({ status: "active", outcome: "" });
     expect(migrated.project?.activity).toEqual([]);
@@ -252,6 +252,7 @@ describe("Stack Trail domain", () => {
     expect(repaired.project?.gates.topic.tasks).toHaveLength(4);
     expect(repaired.project?.gates.topic.tasks[0].submission.versions).toEqual([]);
     expect(repaired.project?.plan.durationWeeks).toBe(8);
+    expect(repaired.project?.caseStudy.role).toBe("独立产品构建者");
   });
 
   it("preserves v0.4 decision drafts, gate history and explicit AI feedback", () => {

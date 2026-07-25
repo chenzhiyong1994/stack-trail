@@ -11,7 +11,8 @@ import {
   type Submission,
 } from "./domain";
 
-const STORAGE_KEY = "stack-trail:v3";
+const STORAGE_KEY = "stack-trail:v4";
+const V3_STORAGE_KEY = "stack-trail:v3";
 const V2_STORAGE_KEY = "stack-trail:v2";
 const V1_STORAGE_KEY = "stack-trail:v1";
 
@@ -67,6 +68,15 @@ function normalizeProject(value: unknown): MainProject | null {
   project.updatedAt = asString(value.updatedAt, project.updatedAt);
   project.status = value.status === "paused" || value.status === "completed" ? value.status : "active";
   project.portfolioIntro = asString(value.portfolioIntro);
+  const rawCaseStudy = isRecord(value.caseStudy) ? value.caseStudy : {};
+  project.caseStudy = {
+    role: asString(rawCaseStudy.role, project.caseStudy.role),
+    personalContribution: asString(rawCaseStudy.personalContribution),
+    verifiedOutcome: asString(rawCaseStudy.verifiedOutcome),
+    limitations: asString(rawCaseStudy.limitations),
+    next30Days: asString(rawCaseStudy.next30Days),
+    commercializationPath: asString(rawCaseStudy.commercializationPath),
+  };
   project.published = value.published === true;
 
   const rawGates = isRecord(value.gates) ? value.gates : {};
@@ -287,15 +297,20 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 4 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1、v2 或 v3 备份");
+  throw new Error("不是有效的 Stack Trail v1、v2、v3 或 v4 备份");
 }
 
 export function loadState(): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(V2_STORAGE_KEY) ?? localStorage.getItem(V1_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ??
+      localStorage.getItem(V3_STORAGE_KEY) ??
+      localStorage.getItem(V2_STORAGE_KEY) ??
+      localStorage.getItem(V1_STORAGE_KEY);
     if (!raw) return createInitialState();
     const migrated = migrateState(JSON.parse(raw));
     if (!localStorage.getItem(STORAGE_KEY)) saveState(migrated);
