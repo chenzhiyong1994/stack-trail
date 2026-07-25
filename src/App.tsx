@@ -25,6 +25,8 @@ import {
   MessageCircleQuestion,
   Mountain,
   NotebookPen,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Save,
@@ -44,7 +46,11 @@ import {
   getNextAction,
   getProjectWeek,
   getProgress,
+  getTasksForWeek,
   getTaskCompletion,
+  getTaskScheduleStatus,
+  getWeeklyLoad,
+  recordActivity,
   reviewSubmission,
   snapshotSubmission,
   type AbilityDimension,
@@ -57,6 +63,9 @@ import {
   type Submission,
   type ViewId,
 } from "./domain";
+import { SectionTitle, StatusPill, SubmissionEditor, formatDate, type UpdateState } from "./components/shared";
+import { Onboarding } from "./features/onboarding/Onboarding";
+import { cloneState } from "./state";
 import { downloadBackup, loadState, parseBackup, saveState } from "./storage";
 
 const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
@@ -78,185 +87,6 @@ const modeConfig = {
 
 type CoachMode = keyof typeof modeConfig;
 
-function formatDate(value?: string): string {
-  if (!value) return "尚未完成";
-  return new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" }).format(new Date(value));
-}
-
-function cloneState(state: AppState): AppState {
-  return structuredClone(state);
-}
-
-function SectionTitle({
-  eyebrow,
-  title,
-  description,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <header className="section-title">
-      <span className="eyebrow">{eyebrow}</span>
-      <h1>{title}</h1>
-      <p>{description}</p>
-    </header>
-  );
-}
-
-function StatusPill({ status }: { status: "pending" | "pass" | "revise" }) {
-  const labels = { pending: "未检查", pass: "通过", revise: "需修改" };
-  return <span className={`status-pill ${status}`}>{labels[status]}</span>;
-}
-
-function Onboarding({ onComplete }: { onComplete: (profile: AppState["profile"]) => void }) {
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
-  const [careerStage, setCareerStage] = useState("3–5 年产品经验");
-  const [goal, setGoal] = useState("独立完成一个可运行产品");
-  const [weeklyHours, setWeeklyHours] = useState("6–8 小时");
-  const [accepted, setAccepted] = useState(false);
-  const [scores, setScores] = useState<Record<AbilityDimension, number>>(
-    Object.fromEntries(abilityDimensions.map((item) => [item, 1])) as Record<AbilityDimension, number>,
-  );
-
-  const finish = () => {
-    if (!name.trim() || !accepted) return;
-    onComplete({
-      name: name.trim(),
-      responsibilityAccepted: accepted,
-      diagnosis: {
-        careerStage,
-        goal,
-        weeklyHours,
-        scores,
-        completedAt: new Date().toISOString(),
-      },
-    });
-  };
-
-  return (
-    <main className="onboarding-shell">
-      <section className="onboarding-brand">
-        <div className="brand-lockup">
-          <div className="brand-mark"><Mountain size={22} /></div>
-          <strong>STACK TRAIL</strong>
-        </div>
-        <div className="onboarding-copy">
-          <span className="eyebrow light">SELF-TEST EXPEDITION / 01</span>
-          <h1>不是再学一门课。<br />是把一个真实产品，<em>走到底。</em></h1>
-          <p>用 6–8 周完成问题、方案、Demo、验证与作品集。平台负责给路线和检查点，你负责判断与结果。</p>
-        </div>
-        <div className="route-sketch" aria-hidden="true">
-          <span className="route-dot one" />
-          <span className="route-dot two" />
-          <span className="route-dot three" />
-          <span className="route-dot four" />
-          <span className="route-label">START</span>
-          <Mountain size={84} strokeWidth={1.2} />
-        </div>
-        <div className="onboarding-note">单人自测版 · 数据仅保存在当前浏览器 · 可随时导出</div>
-      </section>
-
-      <section className="onboarding-form">
-        <div className="step-count">0{step + 1} / 03</div>
-        {step === 0 ? (
-          <div className="form-step">
-            <span className="eyebrow">先认识同行者</span>
-            <h2>这一次，你想完成什么？</h2>
-            <label>
-              我该怎么称呼你？
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="你的名字" autoFocus />
-            </label>
-            <label>
-              当前经验
-              <select value={careerStage} onChange={(event) => setCareerStage(event.target.value)}>
-                <option>2–3 年产品经验</option>
-                <option>3–5 年产品经验</option>
-                <option>5–8 年产品经验</option>
-                <option>8 年以上，重新训练构建能力</option>
-              </select>
-            </label>
-            <label>
-              这轮首要目标
-              <select value={goal} onChange={(event) => setGoal(event.target.value)}>
-                <option>独立完成一个可运行产品</option>
-                <option>补齐设计与开发断点</option>
-                <option>沉淀一份可信作品集</option>
-                <option>验证一个真实产品想法</option>
-              </select>
-            </label>
-            <label>
-              每周可投入
-              <select value={weeklyHours} onChange={(event) => setWeeklyHours(event.target.value)}>
-                <option>3–5 小时</option>
-                <option>6–8 小时</option>
-                <option>9–12 小时</option>
-                <option>12 小时以上</option>
-              </select>
-            </label>
-            <button className="primary wide" onClick={() => setStep(1)} disabled={!name.trim()}>
-              建立能力基线 <ArrowRight size={18} />
-            </button>
-          </div>
-        ) : null}
-
-        {step === 1 ? (
-          <div className="form-step">
-            <span className="eyebrow">轻量能力诊断</span>
-            <h2>你目前能独立做到哪一步？</h2>
-            <p className="muted">这不是分数，只是起点假设。L0 不了解，L4 能稳定迁移。</p>
-            <div className="diagnosis-grid">
-              {abilityDimensions.map((dimension) => (
-                <div className="diagnosis-row" key={dimension}>
-                  <span>{dimension}</span>
-                  <div className="level-picker">
-                    {[0, 1, 2, 3, 4].map((level) => (
-                      <button
-                        className={scores[dimension] === level ? "selected" : ""}
-                        onClick={() => setScores((current) => ({ ...current, [dimension]: level }))}
-                        key={level}
-                        aria-label={`${dimension} L${level}`}
-                      >
-                        L{level}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="button-row">
-              <button className="ghost" onClick={() => setStep(0)}>返回</button>
-              <button className="primary" onClick={() => setStep(2)}>确认基线 <ArrowRight size={18} /></button>
-            </div>
-          </div>
-        ) : null}
-
-        {step === 2 ? (
-          <div className="form-step responsibility">
-            <span className="eyebrow">人机责任边界</span>
-            <h2>AI 可以加速执行，不能替你承担判断。</h2>
-            <div className="boundary-list">
-              <div><Check size={18} /><span><strong>平台负责：</strong>路线、任务、示例、追问和证据检查。</span></div>
-              <div><Compass size={18} /><span><strong>你负责：</strong>真实用户、关键取舍、验收和最终结果。</span></div>
-              <div><Save size={18} /><span><strong>共同留下：</strong>成果、依据、AI 贡献和修改记录。</span></div>
-            </div>
-            <label className="check-line">
-              <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
-              <span>我理解“通过”只表示当前证据达到最低标准，不代表专家认证。</span>
-            </label>
-            <div className="button-row">
-              <button className="ghost" onClick={() => setStep(1)}>返回</button>
-              <button className="primary" onClick={finish} disabled={!accepted}>进入路线 <ArrowRight size={18} /></button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-    </main>
-  );
-}
-
 function Dashboard({
   state,
   onNavigate,
@@ -264,7 +94,7 @@ function Dashboard({
 }: {
   state: AppState;
   onNavigate: (view: ViewId) => void;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
 }) {
   const next = getNextAction(state);
   const progress = getProgress(state);
@@ -272,6 +102,11 @@ function Dashboard({
   const projectProgress = state.project ? getTaskCompletion(state.project) : null;
   const current = state.project ? getCurrentTask(state.project) : null;
   const week = state.project ? getProjectWeek(state.project) : 0;
+  const projectTasks = state.project ? gateOrder.flatMap((id) => state.project!.gates[id].tasks) : [];
+  const overdueTasks = projectTasks.filter((task) => getTaskScheduleStatus(task) === "overdue");
+  const todayTasks = projectTasks.filter((task) => getTaskScheduleStatus(task) === "today");
+  const blockedTasks = projectTasks.filter((task) => task.status !== "done" && task.blocker.trim());
+  const currentLoad = state.project ? getWeeklyLoad(state.project, week) : null;
   const [reviewOpen, setReviewOpen] = useState(false);
   const [review, setReview] = useState({ accomplished: "", blocker: "", nextFocus: "" });
 
@@ -320,6 +155,28 @@ function Dashboard({
         </div>
       </section>
 
+      {state.project ? (
+        <section className="execution-snapshot">
+          <div className="snapshot-lead">
+            <span className="eyebrow">EXECUTION SIGNALS</span>
+            <h2>{state.project.status === "paused" ? "项目暂停中，路线完整保留" : overdueTasks.length ? `${overdueTasks.length} 项计划需要重新判断` : "执行节奏正常"}</h2>
+            <p>{state.project.activity[0] ? `最近记录：${state.project.activity[0].label} · ${formatDate(state.project.activity[0].createdAt)}` : "完成第一个任务后，这里会保留你的恢复上下文。"}</p>
+          </div>
+          <button onClick={() => onNavigate("project")}>
+            <strong>{todayTasks.length}</strong><span>今天计划</span>
+          </button>
+          <button className={overdueTasks.length ? "risk" : ""} onClick={() => onNavigate("project")}>
+            <strong>{overdueTasks.length}</strong><span>已逾期</span>
+          </button>
+          <button className={blockedTasks.length ? "risk" : ""} onClick={() => onNavigate("project")}>
+            <strong>{blockedTasks.length}</strong><span>有阻碍</span>
+          </button>
+          <button onClick={() => onNavigate("project")}>
+            <strong>{currentLoad?.actualMinutes ?? 0}</strong><span>本周投入 / 分钟</span>
+          </button>
+        </section>
+      ) : null}
+
       <section className="dashboard-grid">
         <article className="field-card">
           <div className="card-kicker"><FolderKanban size={17} /> 当前项目 {state.project ? `· 第 ${week} 周` : ""}</div>
@@ -351,7 +208,15 @@ function Dashboard({
             <h2>让项目保持连续，而不是靠记忆重启</h2>
             <p>{state.project.weeklyReviews[0]?.week === week ? `本周已复盘：${state.project.weeklyReviews[0].nextFocus}` : "用三句话留下本周成果、阻碍和下一焦点。"}</p>
           </div>
-          <button className="secondary" onClick={() => setReviewOpen((value) => !value)}><NotebookPen size={16} /> {reviewOpen ? "收起" : "本周复盘"}</button>
+          <button className="secondary" onClick={() => {
+            if (!reviewOpen) {
+              const existing = state.project?.weeklyReviews.find((item) => item.week === week);
+              setReview(existing
+                ? { accomplished: existing.accomplished, blocker: existing.blocker, nextFocus: existing.nextFocus }
+                : { accomplished: "", blocker: "", nextFocus: "" });
+            }
+            setReviewOpen((value) => !value);
+          }}><NotebookPen size={16} /> {reviewOpen ? "收起" : state.project.weeklyReviews.some((item) => item.week === week) ? "编辑本周复盘" : "本周复盘"}</button>
           {reviewOpen ? (
             <div className="weekly-review-form">
               <label>本周完成<textarea value={review.accomplished} onChange={(event) => setReview({ ...review, accomplished: event.target.value })} placeholder="完成了什么可验证结果？" /></label>
@@ -362,7 +227,37 @@ function Dashboard({
                 disabled={!review.accomplished.trim() || !review.nextFocus.trim()}
                 onClick={() => {
                   updateState((draft) => {
-                    draft.project!.weeklyReviews.unshift({ id: crypto.randomUUID(), week, ...review, createdAt: new Date().toISOString() });
+                    const project = draft.project!;
+                    const now = new Date().toISOString();
+                    const taskIds = getTasksForWeek(project, week)
+                      .filter(({ task }) => task.status === "done")
+                      .map(({ task }) => task.id);
+                    const evidenceIds = project.evidence
+                      .filter((item) => taskIds.includes(item.linkedTaskId))
+                      .map((item) => item.id);
+                    const decisionIds = project.decisions
+                      .filter((item) => taskIds.includes(item.taskId))
+                      .map((item) => item.id);
+                    const existing = project.weeklyReviews.find((item) => item.week === week);
+                    if (existing) {
+                      Object.assign(existing, review, { taskIds, evidenceIds, decisionIds, updatedAt: now });
+                    } else {
+                      project.weeklyReviews.unshift({
+                        id: crypto.randomUUID(),
+                        week,
+                        ...review,
+                        taskIds,
+                        evidenceIds,
+                        decisionIds,
+                        createdAt: now,
+                        updatedAt: now,
+                      });
+                    }
+                    recordActivity(project, {
+                      type: "review",
+                      label: `完成第 ${week} 周复盘`,
+                      detail: `${taskIds.length} 个任务 · ${evidenceIds.length} 条证据 · ${decisionIds.length} 个决策`,
+                    });
                   });
                   setReview({ accomplished: "", blocker: "", nextFocus: "" });
                   setReviewOpen(false);
@@ -378,50 +273,13 @@ function Dashboard({
   );
 }
 
-function SubmissionEditor({
-  value,
-  onChange,
-  compact = false,
-}: {
-  value: Submission;
-  onChange: (next: Submission) => void;
-  compact?: boolean;
-}) {
-  const field = (key: keyof Submission, next: string) => onChange({ ...value, [key]: next, updatedAt: new Date().toISOString() });
-  return (
-    <div className={`submission-editor ${compact ? "compact" : ""}`}>
-      <label className="full">
-        成果正文
-        <textarea value={value.artifact} onChange={(event) => field("artifact", event.target.value)} placeholder="粘贴成果摘要、关键内容或版本说明。不要提交未脱敏的企业机密。" />
-      </label>
-      <label>
-        决策依据
-        <textarea value={value.rationale} onChange={(event) => field("rationale", event.target.value)} placeholder="为什么这样取舍？证据改变了什么？" />
-      </label>
-      <label>
-        AI 贡献与人工检查
-        <textarea value={value.aiContribution} onChange={(event) => field("aiContribution", event.target.value)} placeholder="AI 做了什么？你检查、修改或拒绝了什么？" />
-      </label>
-      <label className="full">
-        关联证据
-        <textarea value={value.evidence} onChange={(event) => field("evidence", event.target.value)} placeholder="链接、截图说明、访谈编号、测试记录或版本差异；每条尽量可定位。" />
-      </label>
-      <label className="full">
-        阶段复盘
-        <textarea value={value.reflection} onChange={(event) => field("reflection", event.target.value)} placeholder="一个有效做法、一个失误、下一阶段要改变什么。" />
-      </label>
-      <span className="autosave-note"><Save size={13} /> 输入自动保存于本浏览器</span>
-    </div>
-  );
-}
-
 function Warmup({
   state,
   updateState,
   openCoach,
 }: {
   state: AppState;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
   openCoach: (stage: string, task: string, submission: Submission, rubric: string[]) => void;
 }) {
   const [activeDay, setActiveDay] = useState(state.warmup.find((day) => !day.completed)?.id ?? 3);
@@ -487,7 +345,7 @@ function ProjectWorkspace({
   openCoach,
 }: {
   state: AppState;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
   openCoach: (stage: string, task: string, submission: Submission, rubric: string[]) => void;
 }) {
   const [activeGate, setActiveGate] = useState<GateId>(
@@ -498,6 +356,7 @@ function ProjectWorkspace({
     summary: "",
     ...defaultProjectPlan(),
   });
+  const [selectedWeek, setSelectedWeek] = useState(() => (state.project ? getProjectWeek(state.project) : 1));
 
   if (!state.project) {
     const warmupDone = state.warmup.every((day) => day.completed);
@@ -545,6 +404,9 @@ function ProjectWorkspace({
   const linkedEvidence = state.project.evidence.filter((item) => item.linkedGateId === activeGate);
   const progress = getTaskCompletion(state.project);
   const week = getProjectWeek(state.project);
+  const weekTasks = getTasksForWeek(state.project, selectedWeek);
+  const weekLoad = getWeeklyLoad(state.project, selectedWeek);
+  const statusLabels = { done: "已完成", overdue: "已逾期", today: "今天", upcoming: "待执行" } as const;
 
   const saveVersion = () => {
     updateState((draft) => {
@@ -591,8 +453,28 @@ function ProjectWorkspace({
     <div className="page project-page">
       <div className="project-heading">
         <div><span className="eyebrow">ACTIVE EXPEDITION</span><h1>{state.project.title}</h1><p>{state.project.summary}</p></div>
-        <div className="project-meta-stack"><span><CalendarDays size={14} /> 第 {week} / {state.project.plan.durationWeeks} 周</span><span><Clock3 size={14} /> 每周 {state.project.plan.weeklyHours} 小时</span><span>{progress.done} / {progress.total} 任务</span></div>
+        <div className="project-heading-actions">
+          <div className="project-meta-stack"><span><CalendarDays size={14} /> 第 {week} / {state.project.plan.durationWeeks} 周</span><span><Clock3 size={14} /> 每周 {state.project.plan.weeklyHours} 小时</span><span>{progress.done} / {progress.total} 任务</span></div>
+          <button
+            className="status-control"
+            onClick={() => updateState((draft) => {
+              const project = draft.project!;
+              const paused = project.status === "paused";
+              project.status = paused ? "active" : "paused";
+              recordActivity(project, {
+                type: "task",
+                label: paused ? "恢复项目" : "暂停项目",
+                detail: paused ? "继续按保留的路线推进" : "暂时停止计划节奏，所有材料保持不变",
+              });
+            })}
+          >
+            {state.project.status === "paused" ? <><Play size={15} /> 恢复项目</> : <><Pause size={15} /> 暂停项目</>}
+          </button>
+        </div>
       </div>
+      {state.project.status === "paused" ? (
+        <div className="paused-banner"><Pause size={17} /><div><strong>项目已暂停</strong><span>计划、证据和历史记录都已保留。恢复后再继续计入执行节奏。</span></div></div>
+      ) : null}
       <div className="project-plan-strip">
         <div><small>目标用户</small><strong>{state.project.plan.targetUser || "待补充"}</strong></div>
         <div><small>目标结果</small><strong>{state.project.plan.targetOutcome || "待补充"}</strong></div>
@@ -611,6 +493,46 @@ function ProjectWorkspace({
           <label>每周投入<select value={state.project.plan.weeklyHours} onChange={(event) => updateState((draft) => { draft.project!.plan.weeklyHours = Number(event.target.value); })}><option value={4}>4 小时</option><option value={6}>6 小时</option><option value={8}>8 小时</option><option value={12}>12 小时</option><option value={16}>16 小时</option></select></label>
         </div>
       </details>
+      <section className="execution-board">
+        <div className="execution-head">
+          <div><span className="eyebrow">WEEKLY ROUTE</span><h2>把路线变成这一周能完成的动作</h2></div>
+          <div className={`load-meter ${weekLoad.percent > 100 ? "over" : ""}`}>
+            <span>本周计划</span>
+            <strong>{Math.round(weekLoad.plannedMinutes / 60 * 10) / 10}h / {state.project.plan.weeklyHours}h</strong>
+            <i><b style={{ width: `${Math.min(100, weekLoad.percent)}%` }} /></i>
+            <small>{weekLoad.actualMinutes} 分钟已投入 · {weekLoad.percent > 100 ? `超出容量 ${weekLoad.percent - 100}%` : `剩余 ${Math.max(0, weekLoad.capacityMinutes - weekLoad.plannedMinutes)} 分钟缓冲`}</small>
+          </div>
+        </div>
+        <div className="week-picker" aria-label="选择项目周">
+          {Array.from({ length: state.project.plan.durationWeeks }, (_, index) => index + 1).map((item) => (
+            <button className={selectedWeek === item ? "active" : ""} onClick={() => setSelectedWeek(item)} key={item}>
+              <span>W{item}</span>
+              <small>{getTasksForWeek(state.project!, item).filter(({ task: itemTask }) => itemTask.status === "done").length}/{getTasksForWeek(state.project!, item).length}</small>
+            </button>
+          ))}
+        </div>
+        <div className="week-task-list">
+          {weekTasks.length ? weekTasks.map(({ gate: itemGate, task: itemTask }) => {
+            const scheduleStatus = getTaskScheduleStatus(itemTask);
+            return (
+              <article className={`${scheduleStatus} ${itemTask.id === task.id ? "selected" : ""}`} key={itemTask.id}>
+                <button
+                  className="week-task-main"
+                  onClick={() => {
+                    setActiveGate(itemGate.id);
+                    updateState((draft) => { draft.project!.gates[itemGate.id].activeTaskId = itemTask.id; });
+                  }}
+                >
+                  <span className="week-task-date">{itemTask.plannedDate.slice(5).replace("-", "/")}</span>
+                  <div><small>{itemGate.title}</small><strong>{itemTask.title}</strong></div>
+                  <em>{statusLabels[scheduleStatus]}</em>
+                </button>
+                <div className="week-task-effort"><Clock3 size={13} /><span>{itemTask.actualMinutes || 0}/{itemTask.durationMinutes} min</span></div>
+              </article>
+            );
+          }) : <div className="empty-week">本周还没有任务。可在下方任务执行卡调整计划日期。</div>}
+        </div>
+      </section>
       <div className="gate-tabs">
         {gateOrder.map((id, index) => {
           const item = state.project!.gates[id];
@@ -634,10 +556,13 @@ function ProjectWorkspace({
               <button
                 key={item.id}
                 className={`${item.id === task.id ? "active" : ""} ${item.status}`}
-                onClick={() => updateState((draft) => { draft.project!.gates[activeGate].activeTaskId = item.id; })}
+                onClick={() => {
+                  setSelectedWeek(item.plannedWeek);
+                  updateState((draft) => { draft.project!.gates[activeGate].activeTaskId = item.id; });
+                }}
               >
                 <span>{item.status === "done" ? <Check size={14} /> : index + 1}</span>
-                <div><strong>{item.title}</strong><small>{item.durationMinutes} 分钟 · {item.status === "doing" ? "进行中" : item.status === "done" ? "已完成" : "待开始"}</small></div>
+                <div><strong>{item.title}</strong><small>{item.plannedDate.slice(5).replace("-", "/")} · {item.durationMinutes} 分钟 · {item.status === "doing" ? "进行中" : item.status === "done" ? "已完成" : "待开始"}</small></div>
               </button>
             ))}
           </div>
@@ -651,6 +576,29 @@ function ProjectWorkspace({
               <div><strong>建议步骤</strong>{task.steps.map((item, index) => <p key={item}><b>{index + 1}</b>{item}</p>)}</div>
               <div><strong>完成产物</strong>{task.deliverables.map((item) => <p key={item}><Check size={13} />{item}</p>)}</div>
               <div className="mistakes"><strong>常见偏差</strong>{task.commonMistakes.map((item) => <p key={item}>{item}</p>)}</div>
+            </div>
+            <div className="execution-fields">
+              <label>计划日期<input type="date" value={task.plannedDate} onChange={(event) => updateState((draft) => {
+                const current = draft.project!.gates[activeGate].tasks.find((item) => item.id === task.id)!;
+                current.plannedDate = event.target.value;
+                const start = new Date(`${draft.project!.plan.startDate}T00:00:00.000Z`);
+                const planned = new Date(`${event.target.value}T00:00:00.000Z`);
+                current.plannedWeek = Math.min(
+                  draft.project!.plan.durationWeeks,
+                  Math.max(1, Math.floor((planned.getTime() - start.getTime()) / 604_800_000) + 1),
+                );
+              })} /></label>
+              <label>实际投入（分钟）<input type="number" min={0} step={5} value={task.actualMinutes || ""} placeholder={String(task.durationMinutes)} onChange={(event) => updateState((draft) => {
+                const current = draft.project!.gates[activeGate].tasks.find((item) => item.id === task.id)!;
+                current.actualMinutes = Math.max(0, Number(event.target.value));
+                current.lastWorkedAt = new Date().toISOString();
+              })} /></label>
+              <label className="wide">当前阻碍<input value={task.blocker} onChange={(event) => updateState((draft) => {
+                draft.project!.gates[activeGate].tasks.find((item) => item.id === task.id)!.blocker = event.target.value;
+              })} placeholder="没有阻碍可留空；有阻碍时写清缺少的信息或行动" /></label>
+              <label className="wide">完成说明<input value={task.completionNote} onChange={(event) => updateState((draft) => {
+                draft.project!.gates[activeGate].tasks.find((item) => item.id === task.id)!.completionNote = event.target.value;
+              })} placeholder="一句话说明本次实际完成了什么" /></label>
             </div>
           </article>
           <SubmissionEditor
@@ -670,17 +618,37 @@ function ProjectWorkspace({
             </button>
             <button
               className={task.status === "done" ? "secondary" : "primary"}
-              disabled={task.status !== "done" && task.submission.artifact.trim().length < 40}
+              disabled={task.status !== "done" && (
+                task.submission.artifact.trim().length < 40 ||
+                task.actualMinutes <= 0 ||
+                task.completionNote.trim().length < 4
+              )}
               onClick={() => updateState((draft) => {
                 const project = draft.project!;
                 const currentTask = project.gates[activeGate].tasks.find((item) => item.id === task.id)!;
-                if (currentTask.status === "done") currentTask.status = "doing";
-                else completeTask(project, activeGate, task.id);
+                if (currentTask.status === "done") {
+                  currentTask.status = "doing";
+                  recordActivity(project, {
+                    type: "task",
+                    label: `重新打开任务：${currentTask.title}`,
+                    detail: "任务结果需要继续修改或补充证据",
+                    gateId: activeGate,
+                    taskId: task.id,
+                  });
+                } else {
+                  completeTask(project, activeGate, task.id, {
+                    actualMinutes: currentTask.actualMinutes,
+                    completionNote: currentTask.completionNote,
+                  });
+                }
               })}
             >
               {task.status === "done" ? <><RotateCcw size={16} /> 重新打开</> : <><Check size={16} /> 完成任务</>}
             </button>
           </div>
+          {task.status !== "done" && (task.actualMinutes <= 0 || task.completionNote.trim().length < 4) ? (
+            <p className="completion-hint">完成前请记录实际投入和一句完成说明，避免任务只留下“已做”状态。</p>
+          ) : null}
 
           <details className="gate-summary" open={allTasksDone || gate.results.length > 0}>
             <summary><span><ClipboardCheck size={17} /> 关卡总结与证据预检</span><small>{allTasksDone ? "4 个任务已完成，可以提交关卡" : `还需完成 ${gate.tasks.length - taskDone} 个任务`}</small></summary>
@@ -766,7 +734,7 @@ function EvidenceCenter({
   updateState,
 }: {
   state: AppState;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
 }) {
   const [tab, setTab] = useState<"evidence" | "decision" | "version">("evidence");
   const [query, setQuery] = useState("");
@@ -854,6 +822,8 @@ function EvidenceCenter({
                       ...evidenceForm,
                       id: crypto.randomUUID(),
                       tags: evidenceForm.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+                      stance: "support",
+                      strength: "medium",
                       createdAt: new Date().toISOString(),
                     });
                   });
@@ -901,7 +871,14 @@ function EvidenceCenter({
                 disabled={!decisionForm.question.trim() || !decisionForm.choice.trim() || !decisionForm.rationale.trim()}
                 onClick={() => {
                   updateState((draft) => {
-                    draft.project!.decisions.unshift({ ...decisionForm, id: crypto.randomUUID(), evidenceIds: [], createdAt: new Date().toISOString() });
+                    draft.project!.decisions.unshift({
+                      ...decisionForm,
+                      id: crypto.randomUUID(),
+                      evidenceIds: [],
+                      status: "active",
+                      outcome: "",
+                      createdAt: new Date().toISOString(),
+                    });
                   });
                   setDecisionForm({ ...decisionForm, question: "", options: "", choice: "", rationale: "" });
                   setShowDecisionForm(false);
@@ -987,7 +964,7 @@ function Portfolio({
   updateState,
 }: {
   state: AppState;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
 }) {
   if (!state.project) {
     return <div className="page"><SectionTitle eyebrow="PORTFOLIO" title="作品集会从项目过程自然生长" description="创建个人主项目并留下成果后，这里会自动汇总，而不是要求你重复填写。" /><div className="empty-state"><FileText size={38} /><h3>暂无项目材料</h3><p>先创建主项目。</p></div></div>;
@@ -1069,7 +1046,7 @@ function TuningLog({
   updateState,
 }: {
   state: AppState;
-  updateState: (recipe: (draft: AppState) => void) => void;
+  updateState: UpdateState;
 }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ location: "", impact: "摩擦" as const, problem: "", workaround: "", expected: "" });

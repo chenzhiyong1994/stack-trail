@@ -14,6 +14,10 @@ export type ViewId = "home" | "warmup" | "project" | "evidence" | "ability" | "p
 export type ReviewStatus = "pending" | "pass" | "revise";
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "test";
+export type EvidenceStance = "support" | "contradict" | "neutral";
+export type EvidenceStrength = "weak" | "medium" | "strong";
+export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach";
 
 export interface Diagnosis {
   careerStage: string;
@@ -78,6 +82,12 @@ export interface ProjectTask {
   rubric: string[];
   status: TaskStatus;
   submission: Submission;
+  plannedDate: string;
+  plannedWeek: number;
+  actualMinutes: number;
+  blocker: string;
+  completionNote: string;
+  lastWorkedAt?: string;
 }
 
 export interface Gate {
@@ -116,6 +126,8 @@ export interface EvidenceItem {
   linkedGateId: GateId;
   linkedTaskId: string;
   tags: string[];
+  stance: EvidenceStance;
+  strength: EvidenceStrength;
   createdAt: string;
 }
 
@@ -129,6 +141,8 @@ export interface DecisionRecord {
   rationale: string;
   evidenceIds: string[];
   aiLogId?: string;
+  status: "active" | "reversed";
+  outcome: string;
   createdAt: string;
 }
 
@@ -138,6 +152,20 @@ export interface WeeklyReview {
   accomplished: string;
   blocker: string;
   nextFocus: string;
+  taskIds: string[];
+  evidenceIds: string[];
+  decisionIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActivityEvent {
+  id: string;
+  type: ActivityType;
+  label: string;
+  detail: string;
+  gateId?: GateId;
+  taskId?: string;
   createdAt: string;
 }
 
@@ -153,6 +181,7 @@ export interface MainProject {
   evidence: EvidenceItem[];
   decisions: DecisionRecord[];
   weeklyReviews: WeeklyReview[];
+  activity: ActivityEvent[];
   portfolioIntro: string;
   published: boolean;
 }
@@ -170,6 +199,7 @@ export interface CoachLog {
   outputTokens?: number;
   helpful?: boolean;
   adopted?: boolean;
+  decisionId?: string;
   createdAt: string;
 }
 
@@ -185,7 +215,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 2;
+  schemaVersion: 3;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -210,7 +240,10 @@ export const emptySubmission = (): Submission => ({
   versions: [],
 });
 
-type TaskBlueprint = Omit<ProjectTask, "status" | "submission">;
+type TaskBlueprint = Omit<
+  ProjectTask,
+  "status" | "submission" | "plannedDate" | "plannedWeek" | "actualMinutes" | "blocker" | "completionNote" | "lastWorkedAt"
+>;
 type GateBlueprint = Omit<Gate, "tasks" | "activeTaskId" | "submission" | "results" | "status"> & {
   tasks: TaskBlueprint[];
 };
@@ -286,15 +319,20 @@ export const gateBlueprints: GateBlueprint[] = [
   },
 ];
 
-const createTask = (blueprint: TaskBlueprint): ProjectTask => ({
+const createTask = (blueprint: TaskBlueprint, plannedDate = "", plannedWeek = 1): ProjectTask => ({
   ...blueprint,
   status: "todo",
   submission: emptySubmission(),
+  plannedDate,
+  plannedWeek,
+  actualMinutes: 0,
+  blocker: "",
+  completionNote: "",
 });
 
 const createGate = (blueprint: GateBlueprint): Gate => ({
   ...blueprint,
-  tasks: blueprint.tasks.map(createTask),
+  tasks: blueprint.tasks.map((taskBlueprint) => createTask(taskBlueprint)),
   activeTaskId: blueprint.tasks[0].id,
   submission: emptySubmission(),
   results: [],
@@ -316,6 +354,17 @@ export function defaultProjectPlan(): ProjectPlan {
 
 export function createProject(input: CreateProjectInput): MainProject {
   const gates = Object.fromEntries(gateBlueprints.map((blueprint) => [blueprint.id, createGate(blueprint)])) as Record<GateId, Gate>;
+  const offsets = [0, 2, 4, 6, 7, 10, 14, 17, 21, 25, 28, 32, 35, 42, 49, 52];
+  const scale = Math.max(0.5, input.plan.durationWeeks / 8);
+  let taskIndex = 0;
+  gateOrder.forEach((gateId) => {
+    gates[gateId].tasks.forEach((projectTask) => {
+      const offset = Math.min(input.plan.durationWeeks * 7 - 1, Math.round(offsets[taskIndex] * scale));
+      projectTask.plannedDate = addDays(input.plan.startDate, Math.max(0, offset));
+      projectTask.plannedWeek = Math.min(input.plan.durationWeeks, Math.floor(Math.max(0, offset) / 7) + 1);
+      taskIndex += 1;
+    });
+  });
   gates.topic.tasks[0].status = "doing";
 
   return {
@@ -330,6 +379,7 @@ export function createProject(input: CreateProjectInput): MainProject {
     evidence: [],
     decisions: [],
     weeklyReviews: [],
+    activity: [],
     portfolioIntro: "",
     published: false,
   };
@@ -337,7 +387,7 @@ export function createProject(input: CreateProjectInput): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     profile: null,
     warmup: [
       {
@@ -432,8 +482,63 @@ export function getCurrentTask(project: MainProject): { gate: Gate; task: Projec
   return { gate, task: gate.tasks[gate.tasks.length - 1] };
 }
 
+export function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+export function getTaskScheduleStatus(task: ProjectTask, now = new Date()): TaskScheduleStatus {
+  if (task.status === "done") return "done";
+  const today = now.toISOString().slice(0, 10);
+  if (task.plannedDate < today) return "overdue";
+  if (task.plannedDate === today) return "today";
+  return "upcoming";
+}
+
+export function getTasksForWeek(project: MainProject, week: number): Array<{ gate: Gate; task: ProjectTask }> {
+  return gateOrder.flatMap((gateId) =>
+    project.gates[gateId].tasks
+      .filter((projectTask) => projectTask.plannedWeek === week)
+      .map((projectTask) => ({ gate: project.gates[gateId], task: projectTask })),
+  );
+}
+
+export function getWeeklyLoad(project: MainProject, week: number): {
+  plannedMinutes: number;
+  actualMinutes: number;
+  capacityMinutes: number;
+  percent: number;
+} {
+  const tasks = getTasksForWeek(project, week).map(({ task: projectTask }) => projectTask);
+  const plannedMinutes = tasks.reduce((total, projectTask) => total + projectTask.durationMinutes, 0);
+  const actualMinutes = tasks.reduce((total, projectTask) => total + projectTask.actualMinutes, 0);
+  const capacityMinutes = project.plan.weeklyHours * 60;
+  return {
+    plannedMinutes,
+    actualMinutes,
+    capacityMinutes,
+    percent: capacityMinutes ? Math.round((plannedMinutes / capacityMinutes) * 100) : 0,
+  };
+}
+
+export function recordActivity(
+  project: MainProject,
+  input: Omit<ActivityEvent, "id" | "createdAt"> & { createdAt?: string },
+): ActivityEvent {
+  const event: ActivityEvent = {
+    ...input,
+    id: crypto.randomUUID(),
+    createdAt: input.createdAt ?? new Date().toISOString(),
+  };
+  project.activity.unshift(event);
+  project.activity = project.activity.slice(0, 100);
+  project.updatedAt = event.createdAt;
+  return event;
+}
+
 export function getProjectWeek(project: MainProject, now = new Date()): number {
-  const start = new Date(`${project.plan.startDate}T00:00:00`);
+  const start = new Date(`${project.plan.startDate}T00:00:00.000Z`);
   const elapsed = Math.max(0, now.getTime() - start.getTime());
   return Math.min(project.plan.durationWeeks, Math.floor(elapsed / 604_800_000) + 1);
 }
@@ -450,17 +555,31 @@ export function getNextAction(state: AppState): { label: string; detail: string;
   const warmup = state.warmup.find((day) => !day.completed);
   if (warmup) return { label: `完成热身 Day ${warmup.id}`, detail: warmup.objective, view: "warmup" };
   if (!state.project) return { label: "创建个人主项目", detail: "设定目标、周期和成功信号。", view: "project" };
+  if (state.project.status === "paused") return { label: "恢复个人主项目", detail: "项目已暂停，恢复后继续保留原计划与证据。", view: "project" };
   const current = getCurrentTask(state.project);
-  if (current.task.status !== "done") return { label: current.task.title, detail: `${current.gate.title} · 预计 ${current.task.durationMinutes} 分钟`, view: "project" };
+  if (current.task.status !== "done") {
+    const schedule = getTaskScheduleStatus(current.task);
+    const timing = schedule === "overdue" ? "已逾期" : schedule === "today" ? "今天计划" : `计划 ${current.task.plannedDate}`;
+    return { label: current.task.title, detail: `${current.gate.title} · ${timing} · 预计 ${current.task.durationMinutes} 分钟`, view: "project" };
+  }
   if (!state.project.published) return { label: "整理并发布作品集", detail: "用过程证据证明你的贡献。", view: "portfolio" };
   return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
 }
 
-export function completeTask(project: MainProject, gateId: GateId, taskId: string): void {
+export function completeTask(
+  project: MainProject,
+  gateId: GateId,
+  taskId: string,
+  input: { actualMinutes?: number; completionNote?: string } = {},
+): void {
   const gate = project.gates[gateId];
   const index = gate.tasks.findIndex((item) => item.id === taskId);
   if (index < 0) return;
-  gate.tasks[index].status = "done";
+  const completedTask = gate.tasks[index];
+  completedTask.status = "done";
+  completedTask.actualMinutes = Math.max(0, input.actualMinutes ?? completedTask.actualMinutes);
+  completedTask.completionNote = input.completionNote ?? completedTask.completionNote;
+  completedTask.lastWorkedAt = new Date().toISOString();
   const nextTask = gate.tasks[index + 1];
   if (nextTask) {
     nextTask.status = "doing";
@@ -468,5 +587,11 @@ export function completeTask(project: MainProject, gateId: GateId, taskId: strin
   } else {
     gate.activeTaskId = taskId;
   }
-  project.updatedAt = new Date().toISOString();
+  recordActivity(project, {
+    type: "task",
+    label: `完成任务：${completedTask.title}`,
+    detail: completedTask.completionNote || `实际投入 ${completedTask.actualMinutes} 分钟`,
+    gateId,
+    taskId,
+  });
 }

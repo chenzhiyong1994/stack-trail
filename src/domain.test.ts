@@ -9,6 +9,9 @@ import {
   getNextAction,
   getProgress,
   getTaskCompletion,
+  getTaskScheduleStatus,
+  getTasksForWeek,
+  getWeeklyLoad,
   reviewSubmission,
   snapshotSubmission,
 } from "./domain";
@@ -34,13 +37,43 @@ describe("Stack Trail domain", () => {
     expect(project.gates.topic.tasks[0].status).toBe("doing");
   });
 
+  it("builds a dated route that stays inside the selected project duration", () => {
+    const project = createProject({
+      title: "六周项目",
+      summary: "验证压缩周期的排程",
+      plan: { ...defaultProjectPlan(), startDate: "2026-07-01", durationWeeks: 6, weeklyHours: 4 },
+    });
+    const tasks = Object.values(project.gates).flatMap((gate) => gate.tasks);
+
+    expect(tasks[0].plannedDate).toBe("2026-07-01");
+    expect(tasks.every((task) => task.plannedWeek >= 1 && task.plannedWeek <= 6)).toBe(true);
+    expect(tasks.every((task) => task.plannedDate >= "2026-07-01" && task.plannedDate <= "2026-08-11")).toBe(true);
+    expect(getTasksForWeek(project, 1).length).toBeGreaterThan(0);
+  });
+
+  it("reports weekly capacity and task timing", () => {
+    const project = createProject({
+      title: "节奏测试",
+      summary: "检查每周负载",
+      plan: { ...defaultProjectPlan(), startDate: "2026-07-20", weeklyHours: 2 },
+    });
+    const task = project.gates.topic.tasks[0];
+    task.actualMinutes = 30;
+
+    expect(getTaskScheduleStatus(task, new Date("2026-07-20T12:00:00.000Z"))).toBe("today");
+    expect(getTaskScheduleStatus(task, new Date("2026-07-21T12:00:00.000Z"))).toBe("overdue");
+    expect(getWeeklyLoad(project, 1)).toMatchObject({ capacityMinutes: 120, actualMinutes: 30 });
+  });
+
   it("moves to the next task when one is completed", () => {
     const project = createProject({ title: "测试", summary: "测试", plan: defaultProjectPlan() });
-    completeTask(project, "topic", "topic-user");
+    completeTask(project, "topic", "topic-user", { actualMinutes: 35, completionNote: "完成用户边界草案" });
 
     expect(project.gates.topic.tasks[0].status).toBe("done");
+    expect(project.gates.topic.tasks[0].actualMinutes).toBe(35);
     expect(getCurrentTask(project).task.id).toBe("topic-scene");
     expect(getTaskCompletion(project).done).toBe(1);
+    expect(project.activity[0].label).toContain("完成任务");
   });
 
   it("creates immutable submission snapshots", () => {
@@ -116,11 +149,69 @@ describe("Stack Trail domain", () => {
       tuningIssues: [],
     });
 
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.project?.title).toBe("旧项目");
     expect(migrated.project?.gates.topic.submission.artifact).toBe("旧选题成果");
     expect(migrated.project?.gates.topic.tasks.every((task) => task.status === "done")).toBe(true);
     expect(migrated.project?.gates.solution.tasks[0].status).toBe("doing");
     expect(migrated.warmup[0].submission.versions).toEqual([]);
+  });
+
+  it("migrates v2 execution data and adds durable project-memory defaults", () => {
+    const legacy = createInitialState() as unknown as Record<string, unknown>;
+    legacy.schemaVersion = 2;
+    legacy.project = {
+      ...createProject({
+        title: "v2 项目",
+        summary: "保留旧数据",
+        plan: { ...defaultProjectPlan(), startDate: "2026-01-01" },
+      }),
+      activity: undefined,
+      evidence: [{
+        id: "e1",
+        title: "旧访谈",
+        type: "interview",
+        url: "",
+        note: "原始观察",
+        source: "用户 A",
+        linkedGateId: "topic",
+        linkedTaskId: "topic-evidence",
+        tags: ["访谈"],
+        createdAt: "2026-01-02T00:00:00.000Z",
+      }],
+      decisions: [{
+        id: "d1",
+        gateId: "topic",
+        taskId: "topic-challenge",
+        question: "是否继续",
+        options: "继续 / 停止",
+        choice: "继续",
+        rationale: "已有问题证据",
+        evidenceIds: ["e1"],
+        createdAt: "2026-01-03T00:00:00.000Z",
+      }],
+    };
+
+    const migrated = migrateState(legacy);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.project?.evidence[0]).toMatchObject({ stance: "support", strength: "medium" });
+    expect(migrated.project?.decisions[0]).toMatchObject({ status: "active", outcome: "" });
+    expect(migrated.project?.activity).toEqual([]);
+    expect(migrated.project?.gates.topic.tasks[0].plannedDate).toBe("2026-01-01");
+  });
+
+  it("repairs incomplete v3 backups instead of trusting missing nested fields", () => {
+    const repaired = migrateState({
+      schemaVersion: 3,
+      profile: null,
+      warmup: [],
+      project: { title: "损坏但可恢复", plan: { startDate: "2026-07-01" }, gates: {} },
+      coachLogs: [],
+      tuningIssues: [],
+    });
+
+    expect(repaired.project?.gates.topic.tasks).toHaveLength(4);
+    expect(repaired.project?.gates.topic.tasks[0].submission.versions).toEqual([]);
+    expect(repaired.project?.plan.durationWeeks).toBe(8);
   });
 });
