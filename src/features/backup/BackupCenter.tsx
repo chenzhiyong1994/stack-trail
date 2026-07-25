@@ -2,9 +2,7 @@ import { useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
-  DatabaseBackup,
   Download,
-  FileJson,
   History,
   Import,
   RotateCcw,
@@ -129,13 +127,13 @@ export function BackupCenter({
           </dl>
           <div className="backup-current-actions">
             <button className="secondary" onClick={() => downloadBackup(state)}><Download size={16} /> 导出 JSON</button>
-            <button className="primary" onClick={createCheckpoint}><DatabaseBackup size={16} /> 创建安全点</button>
+            <button className="primary" onClick={createCheckpoint}><ShieldCheck size={16} /> 创建安全点</button>
           </div>
         </div>
 
         <div className="backup-columns">
           <section className="backup-import">
-            <div className="backup-section-title"><FileJson size={18} /><div><strong>导入前预检</strong><span>最大 5 MB，只接受可迁移的 Stack Trail JSON</span></div></div>
+            <div className="backup-section-title"><Import size={18} /><div><strong>导入前预检</strong><span>最大 5 MB，只接受可迁移的 Stack Trail JSON</span></div></div>
             <button className="backup-drop" onClick={() => inputRef.current?.click()}>
               <Import size={24} /><strong>选择备份文件</strong><span>选择后不会立刻覆盖</span>
             </button>
@@ -179,7 +177,7 @@ export function BackupCenter({
                     </div>
                   ) : <button onClick={() => setPendingRestoreId(snapshot.id)}>恢复此版本</button>}
                 </article>
-              )) : <div className="recovery-empty"><DatabaseBackup size={28} /><strong>还没有安全点</strong><p>任务、证据、决策或关卡发生里程碑变化时会自动保留；也可以立即手动创建。</p></div>}
+              )) : <div className="recovery-empty"><ShieldCheck size={28} /><strong>还没有安全点</strong><p>任务、证据、决策或关卡发生里程碑变化时会自动保留；也可以立即手动创建。</p></div>}
             </div>
           </section>
         </div>

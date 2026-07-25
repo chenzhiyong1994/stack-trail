@@ -14,6 +14,7 @@ import {
   Target,
 } from "lucide-react";
 import { gateOrder, type AppState } from "../../domain";
+import { downloadTextFile, safeDownloadStem } from "../../download";
 import { SectionTitle, type UpdateState } from "../../components/shared";
 import { buildCaseStudy, buildPortfolioMarkdown, getCaseReadiness, markCaseReady, type PortfolioMode } from "./portfolio-model";
 
@@ -54,14 +55,11 @@ export function Portfolio({
     });
 
   const exportMarkdown = () => {
-    const markdown = buildPortfolioMarkdown(state, mode);
-    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${project.title.replace(/[\\/:*?"<>|]/g, "-")}-${mode}.md`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      buildPortfolioMarkdown(state, mode),
+      `${safeDownloadStem(project.title)}-${mode}.md`,
+      "text/markdown;charset=utf-8",
+    );
   };
 
   const supportingEvidence = view.evidence.filter((item) => item.stance === "support");

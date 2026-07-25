@@ -12,7 +12,6 @@ import {
   Plus,
   Search,
   Target,
-  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -317,7 +316,7 @@ export function EvidenceCenter({
                         gateId: current.gateId,
                         taskId: current.taskId,
                       });
-                    })}>{decision.status === "active" ? <><Undo2 size={13} /> 标记为已反转</> : <><Check size={13} /> 恢复为当前决策</>}</button> : null}
+                    })}>{decision.status === "active" ? <><History size={13} /> 标记为已反转</> : <><Check size={13} /> 恢复为当前决策</>}</button> : null}
                   </div>
                 </article>
               );

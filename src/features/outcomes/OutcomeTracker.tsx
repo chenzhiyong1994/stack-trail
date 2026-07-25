@@ -9,11 +9,11 @@ import {
   Plus,
   RotateCcw,
   Target,
-  Trash2,
   X,
 } from "lucide-react";
 import { getLocalDateInputValue, type AppState, type OutcomeDirection } from "../../domain";
 import type { UpdateState } from "../../components/shared";
+import { downloadTextFile, safeDownloadStem } from "../../download";
 import {
   addOutcomeCheckpoint,
   buildOutcomeCsv,
@@ -72,13 +72,11 @@ export function OutcomeTracker({ state, updateState }: { state: AppState; update
   const targetMetCount = summaries.filter(({ summary }) => summary.targetMet).length;
 
   const exportCsv = () => {
-    const blob = new Blob([`\uFEFF${buildOutcomeCsv(project)}`], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${project.title.replace(/[\\/:*?"<>|]/g, "-")}-outcomes.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      `\uFEFF${buildOutcomeCsv(project)}`,
+      `${safeDownloadStem(project.title)}-outcomes.csv`,
+      "text/csv;charset=utf-8",
+    );
   };
 
   const saveMetric = () => {
@@ -171,7 +169,7 @@ export function OutcomeTracker({ state, updateState }: { state: AppState; update
                 </div>
               ) : null}
               <footer>
-                {deleteConfirmId === metric.id ? <div className="outcome-delete-confirm"><AlertTriangle size={14} /><span>将同时移除 {metric.measurements.length} 条测量证据。</span><button onClick={() => setDeleteConfirmId("")}>取消</button><button onClick={() => { updateState((draft) => removeOutcomeMetric(draft.project!, metric.id)); setDeleteConfirmId(""); }}>确认移除</button></div> : <button className="delete" onClick={() => setDeleteConfirmId(metric.id)}><Trash2 size={13} /> 移除指标</button>}
+                {deleteConfirmId === metric.id ? <div className="outcome-delete-confirm"><AlertTriangle size={14} /><span>将同时移除 {metric.measurements.length} 条测量证据。</span><button onClick={() => setDeleteConfirmId("")}>取消</button><button onClick={() => { updateState((draft) => removeOutcomeMetric(draft.project!, metric.id)); setDeleteConfirmId(""); }}>确认移除</button></div> : <button className="delete" onClick={() => setDeleteConfirmId(metric.id)}><X size={13} /> 移除指标</button>}
                 <button className="primary" onClick={() => { setCheckpointMetricId(metric.id); setCheckpointForm(emptyCheckpoint()); setError(""); }}><Plus size={14} /> 记录结果检查点</button>
               </footer>
             </article>

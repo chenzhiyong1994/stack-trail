@@ -13,6 +13,7 @@ import {
   type ProjectPlan,
   type Submission,
 } from "./domain";
+import { downloadTextFile } from "./download";
 
 const STORAGE_KEY = "stack-trail:v7";
 const TEMP_STORAGE_KEY = "stack-trail:v7:pending";
@@ -979,13 +980,11 @@ export function saveState(state: AppState, options: { skipRecovery?: boolean } =
 }
 
 export function downloadBackup(state: AppState): void {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `stack-trail-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadTextFile(
+    JSON.stringify(state, null, 2),
+    `stack-trail-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    "application/json;charset=utf-8",
+  );
 }
 
 export function downloadEmergencyBackup(): void {
@@ -993,13 +992,11 @@ export function downloadEmergencyBackup(): void {
     ?? localStorage.getItem(TEMP_STORAGE_KEY)
     ?? localStorage.getItem(CORRUPT_STORAGE_KEY)
     ?? "{}";
-  const blob = new Blob([raw], { type: "application/json;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `stack-trail-emergency-${new Date().toISOString().slice(0, 10)}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadTextFile(
+    raw,
+    `stack-trail-emergency-${new Date().toISOString().slice(0, 10)}.json`,
+    "application/json;charset=utf-8",
+  );
 }
 
 export async function parseBackup(file: File): Promise<AppState> {

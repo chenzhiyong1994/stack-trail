@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ArrowRight,
   Bot,
-  CalendarDays,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -12,19 +11,16 @@ import {
   Download,
   FileText,
   Flag,
-  FolderKanban,
   Gauge,
   GitCommit,
   Home,
   History,
   Lightbulb,
   Link2,
-  ListChecks,
   Map as MapIcon,
   Menu,
   MessageCircleQuestion,
   Mountain,
-  NotebookPen,
   Pause,
   Play,
   Plus,
@@ -66,6 +62,7 @@ import { Onboarding } from "./features/onboarding/Onboarding";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { cloneState } from "./state";
 import { loadStateWithReport, saveState } from "./storage";
+import { downloadTextFile } from "./download";
 
 const EvidenceCenterV04 = lazy(() => import("./features/evidence/EvidenceCenter").then((module) => ({ default: module.EvidenceCenter })));
 const PortfolioV05 = lazy(() => import("./features/portfolio/Portfolio").then((module) => ({ default: module.Portfolio })));
@@ -79,7 +76,7 @@ function PageLoading() {
 const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
   { id: "home", label: "成长首页", icon: Home },
   { id: "warmup", label: "热身路线", icon: Flag },
-  { id: "project", label: "项目工作台", icon: FolderKanban },
+  { id: "project", label: "项目工作台", icon: ClipboardCheck },
   { id: "evidence", label: "成果与决策", icon: Database },
   { id: "ability", label: "能力证据", icon: Gauge },
   { id: "portfolio", label: "作品集", icon: FileText },
@@ -187,7 +184,7 @@ function Dashboard({
 
       <section className="dashboard-grid">
         <article className="field-card">
-          <div className="card-kicker"><FolderKanban size={17} /> 当前项目 {state.project ? `· 第 ${week} 周` : ""}</div>
+          <div className="card-kicker"><FileText size={17} /> 当前项目 {state.project ? `· 第 ${week} 周` : ""}</div>
           <h3>{state.project?.title ?? "还没有个人主项目"}</h3>
           <p>{current ? `${current.gate.title} / ${current.task.title}：${current.task.objective}` : state.project?.summary ?? "先完成三天热身，验证你能跑通一次缩小版交付闭环。"}</p>
           {projectProgress ? <div className="inline-progress"><i><b style={{ width: `${projectProgress.percent}%` }} /></i><span>{projectProgress.done} / {projectProgress.total} 个任务</span></div> : null}
@@ -224,7 +221,7 @@ function Dashboard({
                 : { accomplished: "", blocker: "", nextFocus: "" });
             }
             setReviewOpen((value) => !value);
-          }}><NotebookPen size={16} /> {reviewOpen ? "收起" : state.project.weeklyReviews.some((item) => item.week === week) ? "编辑本周复盘" : "本周复盘"}</button>
+          }}><FileText size={16} /> {reviewOpen ? "收起" : state.project.weeklyReviews.some((item) => item.week === week) ? "编辑本周复盘" : "本周复盘"}</button>
           {reviewOpen ? (
             <div className="weekly-review-form">
               <label>本周完成<textarea value={review.accomplished} onChange={(event) => setReview({ ...review, accomplished: event.target.value })} placeholder="完成了什么可验证结果？" /></label>
@@ -463,7 +460,7 @@ function ProjectWorkspace({
       <div className="project-heading">
         <div><span className="eyebrow">ACTIVE EXPEDITION</span><h1>{state.project.title}</h1><p>{state.project.summary}</p></div>
         <div className="project-heading-actions">
-          <div className="project-meta-stack"><span><CalendarDays size={14} /> 第 {week} / {state.project.plan.durationWeeks} 周</span><span><Clock3 size={14} /> 每周 {state.project.plan.weeklyHours} 小时</span><span>{progress.done} / {progress.total} 任务</span></div>
+          <div className="project-meta-stack"><span><Flag size={14} /> 第 {week} / {state.project.plan.durationWeeks} 周</span><span><Clock3 size={14} /> 每周 {state.project.plan.weeklyHours} 小时</span><span>{progress.done} / {progress.total} 任务</span></div>
           <button
             className="status-control"
             onClick={() => updateState((draft) => {
@@ -491,7 +488,7 @@ function ProjectWorkspace({
         <div><small>本轮不做</small><strong>{state.project.plan.nonGoals || "待补充"}</strong></div>
       </div>
       <details className="plan-editor">
-        <summary><NotebookPen size={15} /> 编辑项目约定</summary>
+        <summary><FileText size={15} /> 编辑项目约定</summary>
         <div className="plan-editor-grid">
           <label>目标用户<input value={state.project.plan.targetUser} onChange={(event) => updateState((draft) => { draft.project!.plan.targetUser = event.target.value; })} /></label>
           <label>成功信号<input value={state.project.plan.successSignal} onChange={(event) => updateState((draft) => { draft.project!.plan.successSignal = event.target.value; })} /></label>
@@ -664,7 +661,7 @@ function ProjectWorkspace({
             <div className="gate-summary-body">
               <div className="summary-toolbar">
                 <p>先汇总四项任务，再补充阶段复盘。预检会同时检查结构化证据与任务完成状态。</p>
-                <button className="secondary" onClick={buildGateSummary} disabled={!allTasksDone}><ListChecks size={16} /> 汇总任务成果</button>
+                <button className="secondary" onClick={buildGateSummary} disabled={!allTasksDone}><ClipboardCheck size={16} /> 汇总任务成果</button>
               </div>
               <SubmissionEditor
                 compact
@@ -755,13 +752,11 @@ function TuningLog({
     const header = ["位置", "影响", "问题", "绕过方式", "期望修改", "状态", "记录时间"];
     const rows = state.tuningIssues.map((issue) => [issue.location, issue.impact, issue.problem, issue.workaround, issue.expected, issue.resolved ? "已解决" : "待处理", issue.createdAt]);
     const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
-    const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "stack-trail-tuning-log.csv";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      `\ufeff${csv}`,
+      "stack-trail-tuning-log.csv",
+      "text/csv;charset=utf-8",
+    );
   };
 
   return (

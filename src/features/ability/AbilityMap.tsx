@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, Compass, Database, Download, Flag, GitCommit, Target } from "lucide-react";
 import type { AppState } from "../../domain";
 import { SectionTitle } from "../../components/shared";
+import { downloadTextFile } from "../../download";
 import { buildAbilityEvidence, buildAbilityMarkdown } from "./ability-model";
 
 export function AbilityMap({ state }: { state: AppState }) {
@@ -11,13 +12,11 @@ export function AbilityMap({ state }: { state: AppState }) {
   const strongEvidence = state.project?.evidence.filter((item) => item.strength === "strong").length ?? 0;
 
   const exportMarkdown = () => {
-    const blob = new Blob([buildAbilityMarkdown(state)], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "stack-trail-ability-evidence.md";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      buildAbilityMarkdown(state),
+      "stack-trail-ability-evidence.md",
+      "text/markdown;charset=utf-8",
+    );
   };
 
   return (

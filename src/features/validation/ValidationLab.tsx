@@ -7,14 +7,10 @@ import {
   ClipboardCheck,
   Clock3,
   Download,
-  Edit3,
-  FileCheck2,
   FlaskConical,
   Plus,
-  Quote,
   RotateCcw,
   Sparkles,
-  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -24,6 +20,7 @@ import {
   type ValidationOutcome,
 } from "../../domain";
 import type { UpdateState } from "../../components/shared";
+import { downloadTextFile, safeDownloadStem } from "../../download";
 import {
   buildValidationMarkdown,
   concludeIterationCycle,
@@ -166,13 +163,11 @@ export function ValidationLab({
     }
   };
   const exportMarkdown = () => {
-    const blob = new Blob([buildValidationMarkdown(project)], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${project.title.replace(/[\\/:*?"<>|]/g, "-")}-validation.md`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      buildValidationMarkdown(project),
+      `${safeDownloadStem(project.title)}-validation.md`,
+      "text/markdown;charset=utf-8",
+    );
   };
 
   return (
@@ -244,7 +239,7 @@ export function ValidationLab({
 
       <div className="validation-content">
         <section className="validation-sessions">
-          <div className="validation-section-heading"><div><UserRound size={18} /><span><strong>逐场记录</strong><small>{project.validationSessions.length} 场记录 · {project.validationSessions.filter((item) => item.excluded).length} 场已排除</small></span></div></div>
+          <div className="validation-section-heading"><div><ClipboardCheck size={18} /><span><strong>逐场记录</strong><small>{project.validationSessions.length} 场记录 · {project.validationSessions.filter((item) => item.excluded).length} 场已排除</small></span></div></div>
           {project.validationSessions.length ? project.validationSessions.map((session) => {
             const cycle = project.iterationCycles.find((item) => item.id === session.iterationCycleId);
             return (
@@ -252,17 +247,17 @@ export function ValidationLab({
               <header><div><span>{outcomeLabels[session.outcome]}</span><strong>{session.participantAlias}</strong><small>{session.segment || "未分组"} · {session.date} · {cycle ? `${cycle.title}复测` : "初始验证"}</small></div><em><Clock3 size={12} />{session.durationMinutes} min</em></header>
               <p>{session.observedBehavior}</p>
               {session.blocker ? <div className="session-blocker"><AlertTriangle size={14} /><span><strong>主要阻碍</strong>{session.blocker}</span></div> : null}
-              {session.quote ? <blockquote><Quote size={13} />{session.quote}</blockquote> : null}
+              {session.quote ? <blockquote><Sparkles size={13} />{session.quote}</blockquote> : null}
               {session.excluded ? <small className="session-excluded-reason">已排除：{session.exclusionReason}</small> : null}
               <footer>
-                <span><FileCheck2 size={13} /> 已同步为发布关强证据</span>
-                <button onClick={() => openExistingSession(session.id)}><Edit3 size={13} /> 编辑</button>
+                <span><Check size={13} /> 已同步为发布关强证据</span>
+                <button onClick={() => openExistingSession(session.id)}><ClipboardCheck size={13} /> 编辑</button>
                 <button onClick={() => updateState((draft) => setValidationSessionExcluded(draft.project!, session.id, !session.excluded))}>
                   {session.excluded ? <><RotateCcw size={13} /> 恢复样本</> : "排除样本"}
                 </button>
               </footer>
             </article>
-          );}) : <div className="validation-empty"><UserRound size={28} /><strong>还没有测试场次</strong><p>从第一名匿名参与者开始。记录行为，不记录“喜欢 / 不喜欢”。</p></div>}
+          );}) : <div className="validation-empty"><ClipboardCheck size={28} /><strong>还没有测试场次</strong><p>从第一名匿名参与者开始。记录行为，不记录“喜欢 / 不喜欢”。</p></div>}
         </section>
 
         <aside className="validation-insights">
