@@ -24,6 +24,7 @@ import {
 } from "../../storage";
 import { formatDate } from "../../components/shared";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
+import "./backup-center.css";
 
 export function BackupCenter({
   state,

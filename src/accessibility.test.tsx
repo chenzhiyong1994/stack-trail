@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { createInitialState, createProject, defaultProjectPlan } from "./domain";
+import App from "./App";
+import { abilityDimensions, createInitialState, createProject, defaultProjectPlan } from "./domain";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { BackupCenter } from "./features/backup/BackupCenter";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
@@ -18,6 +19,15 @@ class MemoryStorage implements Storage {
   key(index: number) { return [...this.values.keys()][index] ?? null; }
   removeItem(key: string) { this.values.delete(key); }
   setItem(key: string, value: string) { this.values.set(key, String(value)); }
+}
+
+class DenyWriteStorage extends MemoryStorage {
+  denyWrites = false;
+
+  override setItem(key: string, value: string) {
+    if (this.denyWrites) throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+    super.setItem(key, value);
+  }
 }
 
 async function expectNoStructuralViolations(container: HTMLElement) {
@@ -82,6 +92,34 @@ describe("accessible product shell", () => {
     expect(screen.getByRole("alert").textContent).toContain("项目数据还在本地");
     expect(screen.getByRole("button", { name: "导出紧急副本" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "重新加载" })).toBeTruthy();
+  });
+
+  it("keeps a direct data export route visible when autosave fails", async () => {
+    const user = userEvent.setup();
+    const storage = new DenyWriteStorage();
+    const state = createInitialState();
+    state.profile = {
+      name: "故障恢复者",
+      responsibilityAccepted: true,
+      diagnosis: {
+        careerStage: "产品经理",
+        goal: "完成独立项目",
+        weeklyHours: "8",
+        scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+        completedAt: "2026-07-26T00:00:00.000Z",
+      },
+    };
+    storage.setItem("stack-trail:v7", JSON.stringify(state));
+    storage.denyWrites = true;
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("scrollTo", vi.fn());
+
+    render(<App />);
+    const rescue = await screen.findByRole("button", { name: "立即导出" });
+    expect(screen.getByRole("status").textContent).toContain("本地保存失败");
+    await user.click(rescue);
+    expect(await screen.findByRole("dialog", { name: "备份、预检与恢复" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "导出 JSON" })).toBeTruthy();
   });
 
   it("keeps result metric forms named and structurally accessible", async () => {

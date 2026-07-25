@@ -19,6 +19,21 @@ class MemoryStorage implements Storage {
   setItem(key: string, value: string) { this.values.set(key, String(value)); }
 }
 
+class FaultStorage extends MemoryStorage {
+  failedReads = new Set<string>();
+  failedWrites = new Set<string>();
+
+  override getItem(key: string) {
+    if (this.failedReads.has(key)) throw new DOMException("Storage read denied", "SecurityError");
+    return super.getItem(key);
+  }
+
+  override setItem(key: string, value: string) {
+    if (this.failedWrites.has(key)) throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+    super.setItem(key, value);
+  }
+}
+
 function addProfile(state: ReturnType<typeof createInitialState>) {
   state.profile = {
     name: "恢复测试者",
@@ -107,6 +122,74 @@ describe("local data safety", () => {
     expect(loaded.state.project?.title).toBe("最后可用版本");
     expect(loaded.notice).toContain("关卡前安全点");
     expect(localStorage.getItem("stack-trail:corrupt:last")).toBe("{broken-json");
+  });
+
+  it("keeps a complete pending write when the main storage commit is interrupted", () => {
+    const storage = new FaultStorage();
+    vi.stubGlobal("localStorage", storage);
+    const state = createInitialState();
+    addProfile(state);
+    storage.failedWrites.add("stack-trail:v7");
+
+    expect(() => saveState(state)).toThrow("Storage quota exceeded");
+    expect(storage.getItem("stack-trail:v7")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v7:pending")!).profile.name).toBe("恢复测试者");
+
+    storage.failedWrites.clear();
+    const loaded = loadStateWithReport();
+    expect(loaded.source).toBe("pending");
+    expect(loaded.state.profile?.name).toBe("恢复测试者");
+    expect(storage.getItem("stack-trail:v7:pending")).toBeNull();
+  });
+
+  it("opens with in-memory recovered data when promotion remains blocked", () => {
+    const storage = new FaultStorage();
+    vi.stubGlobal("localStorage", storage);
+    const state = createInitialState();
+    addProfile(state);
+    storage.setItem("stack-trail:v7:pending", JSON.stringify(state));
+    storage.failedWrites.add("stack-trail:v7");
+
+    const loaded = loadStateWithReport();
+    expect(loaded.source).toBe("pending");
+    expect(loaded.state.profile?.name).toBe("恢复测试者");
+    expect(loaded.notice).toContain("内存中恢复");
+    expect(loaded.notice).toContain("立即导出备份");
+    expect(storage.getItem("stack-trail:v7:pending")).not.toBeNull();
+  });
+
+  it("keeps the app usable when the browser denies storage reads", () => {
+    const storage = new FaultStorage();
+    storage.failedReads.add("stack-trail:v7");
+    vi.stubGlobal("localStorage", storage);
+
+    const loaded = loadStateWithReport();
+    expect(loaded.source).toBe("empty");
+    expect(loaded.state).toEqual(createInitialState());
+    expect(loaded.notice).toContain("浏览器阻止读取");
+    expect(loaded.notice).toContain("导出备份");
+  });
+
+  it("does not leave a failed explicit restore queued for the next reload", () => {
+    const storage = new FaultStorage();
+    vi.stubGlobal("localStorage", storage);
+    const oldState = createInitialState();
+    addProfile(oldState);
+    oldState.project = createProject({
+      title: "恢复目标",
+      summary: "一次失败恢复不应在下次刷新悄悄生效",
+      plan: defaultProjectPlan(),
+    });
+    const snapshot = createRecoverySnapshot(oldState, "待恢复版本");
+    const current = createInitialState();
+    addProfile(current);
+    current.profile!.name = "当前版本";
+    saveState(current);
+    storage.failedWrites.add("stack-trail:v7");
+
+    expect(() => restoreRecoverySnapshot(snapshot.id)).toThrow("Storage quota exceeded");
+    expect(storage.getItem("stack-trail:v7:pending")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v7")!).profile.name).toBe("当前版本");
   });
 
   it("previews and migrates a backup before replacing current data", async () => {

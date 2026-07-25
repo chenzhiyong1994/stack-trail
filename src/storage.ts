@@ -706,13 +706,32 @@ export function restoreRecoverySnapshot(id: string): AppState {
   const restored = migrateState(JSON.parse(snapshot.data));
   const current = tryMigrateSerialized(localStorage.getItem(STORAGE_KEY));
   if (current) createRecoverySnapshot(current, "恢复操作前", "pre-restore");
-  saveState(restored, { skipRecovery: true });
+  try {
+    saveState(restored, { skipRecovery: true });
+  } catch (reason) {
+    try {
+      localStorage.removeItem(TEMP_STORAGE_KEY);
+    } catch {
+      // 浏览器完全拒绝存储访问时仍保留原始异常，让界面提示用户导出。
+    }
+    throw reason;
+  }
   return restored;
 }
 
 export function loadStateWithReport(): LoadStateResult {
   const snapshots = readRecoverySnapshots();
-  const currentRaw = localStorage.getItem(STORAGE_KEY);
+  let currentRaw: string | null;
+  try {
+    currentRaw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return {
+      state: createInitialState(),
+      source: "empty",
+      notice: "浏览器阻止读取本地数据；应用仍可使用，但请在完成操作后立即导出备份。",
+      recoveryCount: snapshots.length,
+    };
+  }
   const current = tryMigrateSerialized(currentRaw);
   if (current) {
     return { state: current, source: "current", notice: "", recoveryCount: snapshots.length };
@@ -725,27 +744,53 @@ export function loadStateWithReport(): LoadStateResult {
     }
   }
 
-  const pending = tryMigrateSerialized(localStorage.getItem(TEMP_STORAGE_KEY));
+  let pendingRaw: string | null = null;
+  try {
+    pendingRaw = localStorage.getItem(TEMP_STORAGE_KEY);
+  } catch {
+    // 主数据已经不可用时，继续尝试旧版和恢复点。
+  }
+  const pending = tryMigrateSerialized(pendingRaw);
   if (pending) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
-    localStorage.removeItem(TEMP_STORAGE_KEY);
+    let promoted = true;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
+      localStorage.removeItem(TEMP_STORAGE_KEY);
+    } catch {
+      promoted = false;
+    }
     return {
       state: pending,
       source: "pending",
-      notice: "检测到上次保存未完成，已恢复最近一次完整写入。",
+      notice: promoted
+        ? "检测到上次保存未完成，已恢复最近一次完整写入。"
+        : "已在内存中恢复上次完整写入，但浏览器仍拒绝持久保存；请立即导出备份。",
       recoveryCount: snapshots.length,
     };
   }
 
   const legacyKeys = [V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
-    const legacy = tryMigrateSerialized(localStorage.getItem(key));
+    let legacyRaw: string | null = null;
+    try {
+      legacyRaw = localStorage.getItem(key);
+    } catch {
+      // 某个键读取失败不阻断其他恢复来源。
+    }
+    const legacy = tryMigrateSerialized(legacyRaw);
     if (legacy) {
-      saveState(legacy, { skipRecovery: true });
+      let persisted = true;
+      try {
+        saveState(legacy, { skipRecovery: true });
+      } catch {
+        persisted = false;
+      }
       return {
         state: legacy,
         source: "legacy",
-        notice: "旧版本数据已安全迁移到当前格式。",
+        notice: persisted
+          ? "旧版本数据已安全迁移到当前格式。"
+          : "旧版本数据已在内存中迁移，但浏览器拒绝持久保存；请立即导出备份。",
         recoveryCount: snapshots.length,
       };
     }
@@ -754,17 +799,30 @@ export function loadStateWithReport(): LoadStateResult {
   for (const snapshot of snapshots) {
     const recovered = tryMigrateSerialized(snapshot.data);
     if (recovered) {
-      saveState(recovered, { skipRecovery: true });
+      let persisted = true;
+      try {
+        saveState(recovered, { skipRecovery: true });
+      } catch {
+        persisted = false;
+      }
       return {
         state: recovered,
         source: "recovery",
-        notice: `当前数据无法读取，已自动恢复“${snapshot.label}”。`,
+        notice: persisted
+          ? `当前数据无法读取，已自动恢复“${snapshot.label}”。`
+          : `已在内存中恢复“${snapshot.label}”，但浏览器拒绝持久保存；请立即导出备份。`,
         recoveryCount: snapshots.length,
       };
     }
   }
 
-  const hasBrokenData = Boolean(currentRaw || localStorage.getItem(TEMP_STORAGE_KEY));
+  let hasPendingData = false;
+  try {
+    hasPendingData = Boolean(localStorage.getItem(TEMP_STORAGE_KEY));
+  } catch {
+    // 已经没有可用恢复来源，按当前已知状态给出隔离提示。
+  }
+  const hasBrokenData = Boolean(currentRaw || hasPendingData);
   return {
     state: createInitialState(),
     source: hasBrokenData ? "reset" : "empty",

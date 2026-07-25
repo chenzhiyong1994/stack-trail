@@ -8,7 +8,7 @@
 
 ## 当前版本
 
-v0.9.1 覆盖：
+v0.9.2 覆盖：
 
 - 首次引导、轻量能力诊断和人机责任确认；
 - 成长首页、唯一下一步、项目周次与每周复盘；
@@ -53,6 +53,7 @@ v0.9.1 覆盖：
 - 口径异常的检查点可排除但不删除历史，排除后作品集的量化结果就绪会同步失效；
 - 结果指标 CSV 导出与安全移除；完整案例只有同时具备量化检查点时才把人工结果声明标为已验证；
 - 导入旧备份时自动修复测试、结果测量、决策、周复盘与关卡历史的失效引用，并在替换前披露恢复、退回重测或舍弃无基线记录的数量；
+- 浏览器存储拒绝读写时保持应用可用：中断写入可从 pending 恢复，持续拒写可在内存继续，保存失败在桌面与窄屏都提供直接导出入口；
 - 产品调优日志与 CSV 导出。
 
 当前数据采用 schema v7 的版本化 `localStorage` 持久化，自动兼容并修复 v0.1–v0.8 与字段不完整的旧备份，适合发起人单人自测。模型密钥只在服务端读取；未配置模型或模型不可用时，应用自动使用静态陪练，任务和 Rubric 不受影响。
@@ -83,15 +84,16 @@ npm run build
 2. [开发交接说明](docs/development-handoff.md)
 3. [长程开发路线](docs/development-roadmap.md)
 4. [v0.3–v0.5 迭代计划](docs/v0.3-v0.5-iteration-plan.md)
-5. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
-6. [v0.9 验收清单](docs/v0.9-acceptance.md)
-7. [v0.8 验收清单](docs/v0.8-acceptance.md)
-8. [v0.7 验收清单](docs/v0.7-acceptance.md)
-9. [v0.6 验收清单](docs/v0.6-acceptance.md)
-10. [v0.5 验收清单](docs/v0.5-acceptance.md)
-11. [v0.4 验收清单](docs/v0.4-acceptance.md)
-12. [v0.3 验收清单](docs/v0.3-acceptance.md)
-13. [项目协作规则](AGENTS.md)
+5. [v0.9.2 存储韧性审计](docs/v0.9.2-resilience-audit.md)
+6. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
+7. [v0.9 验收清单](docs/v0.9-acceptance.md)
+8. [v0.8 验收清单](docs/v0.8-acceptance.md)
+9. [v0.7 验收清单](docs/v0.7-acceptance.md)
+10. [v0.6 验收清单](docs/v0.6-acceptance.md)
+11. [v0.5 验收清单](docs/v0.5-acceptance.md)
+12. [v0.4 验收清单](docs/v0.4-acceptance.md)
+13. [v0.3 验收清单](docs/v0.3-acceptance.md)
+14. [项目协作规则](AGENTS.md)
 
 ## 技术结构
 

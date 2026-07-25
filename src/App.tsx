@@ -1093,10 +1093,11 @@ export default function App() {
             aria-expanded={mobileNav}
             aria-controls="primary-navigation"
           ><Menu size={20} /></button>
-          <span role="status" aria-live="polite" className={storageError ? "storage-failed" : storageNotice ? "storage-recovered" : ""}>
-            <i /> {storageError || storageNotice || "本地数据已保存"}
-          </span>
-          <div><button onClick={() => navigateTo("tuning")}><Plus size={15} /> 记录调优问题</button><div className="avatar" aria-hidden="true">{state.profile.name.slice(0, 1).toUpperCase()}</div></div>
+          <div role="status" aria-live="polite" className={`storage-state ${storageError ? "storage-failed" : storageNotice ? "storage-recovered" : ""}`}>
+            <span><i /> {storageError || storageNotice || "本地数据已保存"}</span>
+            {storageError ? <button onClick={() => setBackupOpen(true)}><Database size={14} /> 立即导出</button> : null}
+          </div>
+          <div className="topbar-actions"><button onClick={() => navigateTo("tuning")}><Plus size={15} /> 记录调优问题</button><div className="avatar" aria-hidden="true">{state.profile.name.slice(0, 1).toUpperCase()}</div></div>
         </header>
         <main id="main-content" tabIndex={-1}><Suspense fallback={<PageLoading />}>{page}</Suspense></main>
       </div>
