@@ -17,11 +17,12 @@ export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "t
 export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
-export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome";
 export type GateAccess = "locked" | "active" | "passed";
 export type ValidationOutcome = "success" | "partial" | "blocked";
 export type ValidationPhase = "baseline" | "followup";
 export type IterationResult = "pending" | "improved" | "unchanged" | "regressed";
+export type OutcomeDirection = "increase" | "decrease";
 
 export interface Diagnosis {
   careerStage: string;
@@ -237,6 +238,34 @@ export interface IterationCycle {
   updatedAt: string;
 }
 
+export interface OutcomeMeasurement {
+  id: string;
+  kind: "baseline" | "checkpoint";
+  date: string;
+  value: number;
+  sampleSize: number;
+  source: string;
+  note: string;
+  evidenceId: string;
+  excluded: boolean;
+  exclusionReason: string;
+  createdAt: string;
+}
+
+export interface OutcomeMetric {
+  id: string;
+  name: string;
+  unit: string;
+  direction: OutcomeDirection;
+  targetValue: number;
+  targetRationale: string;
+  observationWindow: string;
+  baselineMeasurementId: string;
+  measurements: OutcomeMeasurement[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MainProject {
   id: string;
   title: string;
@@ -255,6 +284,7 @@ export interface MainProject {
   validationPlan: ValidationPlan;
   validationSessions: ValidationSession[];
   iterationCycles: IterationCycle[];
+  outcomeMetrics: OutcomeMetric[];
   published: boolean;
 }
 
@@ -289,7 +319,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 6;
+  schemaVersion: 7;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -480,13 +510,14 @@ export function createProject(input: CreateProjectInput): MainProject {
     },
     validationSessions: [],
     iterationCycles: [],
+    outcomeMetrics: [],
     published: false,
   };
 }
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     profile: null,
     warmup: [
       {

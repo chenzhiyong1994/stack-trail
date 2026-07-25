@@ -13,10 +13,11 @@ import {
   type Submission,
 } from "./domain";
 
-const STORAGE_KEY = "stack-trail:v6";
-const TEMP_STORAGE_KEY = "stack-trail:v6:pending";
+const STORAGE_KEY = "stack-trail:v7";
+const TEMP_STORAGE_KEY = "stack-trail:v7:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V6_STORAGE_KEY = "stack-trail:v6";
 const V5_STORAGE_KEY = "stack-trail:v5";
 const V4_STORAGE_KEY = "stack-trail:v4";
 const V3_STORAGE_KEY = "stack-trail:v3";
@@ -34,6 +35,7 @@ export interface StateSummary {
   decisionCount: number;
   validationCount: number;
   iterationCount: number;
+  outcomeMetricCount: number;
   published: boolean;
 }
 
@@ -86,6 +88,7 @@ export function summarizeState(state: AppState): StateSummary {
     decisionCount: state.project?.decisions.length ?? 0,
     validationCount: state.project?.validationSessions.filter((session) => !session.excluded).length ?? 0,
     iterationCount: state.project?.iterationCycles.length ?? 0,
+    outcomeMetricCount: state.project?.outcomeMetrics.length ?? 0,
     published: state.project?.published === true,
   };
 }
@@ -119,7 +122,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
                 : "automatic"
         ) as RecoverySnapshot["kind"],
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 6))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 7))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -130,6 +133,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
               decisionCount: Math.max(0, asNumber(item.summary.decisionCount)),
               validationCount: Math.max(0, asNumber(item.summary.validationCount)),
               iterationCount: Math.max(0, asNumber(item.summary.iterationCount)),
+              outcomeMetricCount: Math.max(0, asNumber(item.summary.outcomeMetricCount)),
               published: item.summary.published === true,
             }
           : summarizeState(migrateState(JSON.parse(asString(item.data)))),
@@ -291,6 +295,43 @@ function normalizeProject(value: unknown): MainProject | null {
         createdAt: asString(item.createdAt, new Date().toISOString()),
         updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
       }))
+    : [];
+  project.outcomeMetrics = Array.isArray(value.outcomeMetrics)
+    ? value.outcomeMetrics.filter(isRecord).map((item) => {
+        const measurements = Array.isArray(item.measurements)
+          ? item.measurements.filter(isRecord).map((measurement) => ({
+              id: asString(measurement.id, crypto.randomUUID()),
+              kind: measurement.kind === "baseline" ? "baseline" as const : "checkpoint" as const,
+              date: asString(measurement.date, getLocalDateInputValue()),
+              value: asNumber(measurement.value),
+              sampleSize: Math.max(1, Math.round(asNumber(measurement.sampleSize, 1))),
+              source: asString(measurement.source, "迁移记录"),
+              note: asString(measurement.note),
+              evidenceId: asString(measurement.evidenceId),
+              excluded: measurement.excluded === true,
+              exclusionReason: asString(measurement.exclusionReason),
+              createdAt: asString(measurement.createdAt, new Date().toISOString()),
+            }))
+          : [];
+        const baseline = measurements.find((measurement) => measurement.kind === "baseline");
+        return baseline
+          ? {
+              id: asString(item.id, crypto.randomUUID()),
+              name: asString(item.name, "迁移的结果指标"),
+              unit: asString(item.unit, "%"),
+              direction: item.direction === "decrease" ? "decrease" as const : "increase" as const,
+              targetValue: asNumber(item.targetValue),
+              targetRationale: asString(item.targetRationale),
+              observationWindow: asString(item.observationWindow),
+              baselineMeasurementId: measurements.some((measurement) => measurement.id === item.baselineMeasurementId)
+                ? asString(item.baselineMeasurementId)
+                : baseline.id,
+              measurements,
+              createdAt: asString(item.createdAt, new Date().toISOString()),
+              updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+            }
+          : null;
+      }).filter((metric) => metric !== null)
     : [];
   project.published = value.published === true;
 
@@ -512,13 +553,14 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 7 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 6 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 5 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 4 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4、v5 或 v6 备份");
+  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4、v5、v6 或 v7 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -582,7 +624,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     const legacy = tryMigrateSerialized(localStorage.getItem(key));
     if (legacy) {

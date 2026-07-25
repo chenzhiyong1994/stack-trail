@@ -31,6 +31,7 @@ import {
   createValidationDecisionDraft,
   saveValidationSession,
 } from "./features/validation/validation-model";
+import { addOutcomeCheckpoint, createOutcomeMetric } from "./features/outcomes/outcome-model";
 
 function completeOnboarding(state: AppState) {
   state.profile = {
@@ -198,6 +199,28 @@ describe("complete single-user journey", () => {
       cycle.id,
       "复测完成率达到预设阈值，但样本仍集中在同一经验阶段；下一轮应扩大样本并观察两周重复使用。",
     );
+    const outcomeMetric = createOutcomeMetric(state.project, {
+      name: "独立恢复任务完成率",
+      unit: "%",
+      direction: "increase",
+      targetValue: 80,
+      targetRationale: "至少八成目标用户独立完成，才值得继续扩大试用范围。",
+      observationWindow: "核心流程改版后 14 天",
+      baseline: {
+        date: "2026-07-23",
+        value: 33,
+        sampleSize: 3,
+        source: "首轮行为测试",
+        note: "三名基线参与者按同一任务与成功标准完成测试。",
+      },
+    });
+    addOutcomeCheckpoint(state.project, outcomeMetric.id, {
+      date: "2026-08-06",
+      value: 100,
+      sampleSize: 3,
+      source: "改版后行为复测",
+      note: "三名复测参与者均按同一任务与成功标准独立完成。",
+    });
     expect(runGateCheck(state.project, "release").status).toBe("pass");
 
     expect(getTaskCompletion(state.project)).toEqual({ done: 16, total: 16, percent: 100 });
@@ -223,11 +246,13 @@ describe("complete single-user journey", () => {
     expect(restored.project?.published).toBe(true);
     expect(restored.project?.status).toBe("completed");
     expect(getTaskCompletion(restored.project!)).toEqual({ done: 16, total: 16, percent: 100 });
-    expect(restored.project?.evidence).toHaveLength(16);
+    expect(restored.project?.evidence).toHaveLength(18);
     expect(restored.project?.decisions).toHaveLength(5);
     expect(restored.project?.validationSessions).toHaveLength(6);
     expect(restored.project?.iterationCycles).toHaveLength(1);
     expect(restored.project?.iterationCycles[0]).toMatchObject({ status: "concluded", result: "improved" });
+    expect(restored.project?.outcomeMetrics).toHaveLength(1);
+    expect(restored.project?.outcomeMetrics[0].measurements).toHaveLength(2);
     expect(restored.project?.decisions.some((decision) => decision.question === "验证结果应触发哪一项实质迭代？")).toBe(true);
     expect(restored.project?.gates.release.checkHistory[0].status).toBe("pass");
     expect(buildCaseStudy(restored)?.resultLabel).toBe("已验证结果");

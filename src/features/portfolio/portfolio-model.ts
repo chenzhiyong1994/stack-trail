@@ -8,6 +8,7 @@ import {
   type MainProject,
 } from "../../domain";
 import { getIterationComparison, getValidationInsights } from "../validation/validation-model";
+import { getOutcomeMetricSummary } from "../outcomes/outcome-model";
 
 export type PortfolioMode = "brief" | "full" | "retro";
 
@@ -62,6 +63,9 @@ export function getCaseReadiness(state: AppState): { percent: number; items: Cas
   const project = state.project;
   const activeDecisions = project.decisions.filter((item) => item.status === "active");
   const strongEvidence = project.evidence.filter((item) => item.strength === "strong");
+  const measuredMetrics = project.outcomeMetrics.filter(
+    (metric) => getOutcomeMetricSummary(metric).validCheckpointCount > 0,
+  );
   const items: CaseReadinessItem[] = [
     { label: "问题与目标", ready: Boolean(project.plan.targetUser && project.plan.targetOutcome), detail: "目标用户与可观察结果" },
     { label: "过程成果", ready: gateOrder.some((id) => project.gates[id].tasks.some((task) => task.submission.artifact.trim())), detail: "至少一项任务成果" },
@@ -69,6 +73,7 @@ export function getCaseReadiness(state: AppState): { percent: number; items: Cas
     { label: "证据化决策", ready: activeDecisions.some((item) => item.evidenceIds.length > 0), detail: `${activeDecisions.length} 条当前决策` },
     { label: "行为验证", ready: project.validationSessions.filter((session) => !session.excluded).length >= 3, detail: `${project.validationSessions.filter((session) => !session.excluded).length} 场有效测试` },
     { label: "闭环迭代", ready: project.iterationCycles.some((cycle) => cycle.status === "concluded"), detail: `${project.iterationCycles.filter((cycle) => cycle.status === "concluded").length} 轮改版前后复测` },
+    { label: "结果量化", ready: measuredMetrics.length > 0, detail: `${measuredMetrics.length} 项有基线和检查点的结果指标` },
     { label: "个人贡献", ready: project.caseStudy.personalContribution.trim().length >= 20, detail: "说明你具体承担了什么" },
     { label: "结果与限制", ready: Boolean(project.caseStudy.verifiedOutcome.trim() && project.caseStudy.limitations.trim()), detail: "区分结果、目标和限制" },
     { label: "四关完成", ready: gateOrder.every((id) => project.gates[id].status === "pass"), detail: "全部硬关卡通过" },
@@ -103,7 +108,13 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
     0,
   );
   const allPassed = gateOrder.every((id) => project.gates[id].status === "pass");
-  const hasVerifiedOutcome = allPassed && project.caseStudy.verifiedOutcome.trim().length > 0;
+  const measuredOutcomes = project.outcomeMetrics
+    .map((metric) => ({ metric, summary: getOutcomeMetricSummary(metric) }))
+    .filter(({ summary }) => summary.validCheckpointCount > 0);
+  const hasVerifiedOutcome =
+    allPassed &&
+    project.caseStudy.verifiedOutcome.trim().length > 0 &&
+    measuredOutcomes.length > 0;
   const current = getCurrentTask(project);
   const openIssues = state.tuningIssues.filter((item) => !item.resolved);
   const validationInsights = getValidationInsights(project);
@@ -129,6 +140,11 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       const comparison = getIterationComparison(project, cycle);
       return `- ${cycle.title}：${cycle.changeSummary}；独立完成率 ${comparison.baselineCompletionRate}% → ${comparison.followupCompletionRate}%（${comparison.delta >= 0 ? "+" : ""}${comparison.delta}pp）；${cycle.reflection}`;
     })
+    .join("\n");
+  const outcomeStory = measuredOutcomes
+    .map(({ metric, summary }) =>
+      `- ${metric.name}：${summary.baseline.value}${metric.unit} → ${summary.latest.value}${metric.unit}（${summary.change >= 0 ? "+" : ""}${summary.change}${metric.unit}），目标 ${metric.targetValue}${metric.unit}，n=${summary.latest.sampleSize}，来源：${summary.latest.source}`,
+    )
     .join("\n");
 
   return {
@@ -167,7 +183,10 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       decisionStory ? `关键取舍：\n${decisionStory}` : "尚未记录有效决策。",
       `已保存 ${versionCount} 个成果版本，${project.gates.topic.checkHistory.length + project.gates.solution.checkHistory.length + project.gates.demo.checkHistory.length + project.gates.release.checkHistory.length} 次关卡检查。`,
     ]),
-    result: project.caseStudy.verifiedOutcome.trim() || project.plan.targetOutcome || "结果仍待真实验证。",
+    result: compactLines([
+      project.caseStudy.verifiedOutcome.trim() || project.plan.targetOutcome || "结果仍待真实验证。",
+      outcomeStory ? `结果指标：\n${outcomeStory}` : undefined,
+    ]),
     resultLabel: hasVerifiedOutcome ? "已验证结果" : "目标结果 · 待验证",
     reflection: compactLines([
       reviewStory || gateOrder.map((id) => project.gates[id].submission.reflection).filter(Boolean).join("\n\n"),
@@ -188,6 +207,7 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       project.caseStudy.limitations.trim() || (!allPassed ? `项目仍有 ${4 - gateOrder.filter((id) => project.gates[id].status === "pass").length} 个硬关卡未通过。` : undefined),
       contradictions.length ? `存在 ${contradictions.length} 条反向证据，结论仍需继续验证。` : undefined,
       !project.caseStudy.verifiedOutcome.trim() ? "当前结果描述主要是目标，不应表述为已实现业务效果。" : undefined,
+      !measuredOutcomes.length ? "尚无同时包含基线和结果检查点的量化指标，结果仍需补充可定位测量。" : undefined,
     ]),
     next30Days:
       project.caseStudy.next30Days.trim() ||

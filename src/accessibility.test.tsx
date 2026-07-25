@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { createInitialState } from "./domain";
+import { createInitialState, createProject, defaultProjectPlan } from "./domain";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { BackupCenter } from "./features/backup/BackupCenter";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
+import { OutcomeTracker } from "./features/outcomes/OutcomeTracker";
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -81,5 +82,22 @@ describe("accessible product shell", () => {
     expect(screen.getByRole("alert").textContent).toContain("项目数据还在本地");
     expect(screen.getByRole("button", { name: "导出紧急副本" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "重新加载" })).toBeTruthy();
+  });
+
+  it("keeps result metric forms named and structurally accessible", async () => {
+    const user = userEvent.setup();
+    const state = createInitialState();
+    state.project = createProject({
+      title: "结果可访问性",
+      summary: "验证结果追踪控件具备明确名称",
+      plan: defaultProjectPlan(),
+    });
+    const view = render(<OutcomeTracker state={state} updateState={(mutator) => mutator(state)} />);
+    await user.click(screen.getByRole("button", { name: "建立结果指标" }));
+    await expectNoStructuralViolations(view.container);
+
+    expect(screen.getByRole("spinbutton", { name: "基线数值" })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "目标数值" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "基线测量说明" })).toBeTruthy();
   });
 });
