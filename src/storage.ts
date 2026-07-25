@@ -76,6 +76,21 @@ function normalizeProject(value: unknown): MainProject | null {
     gate.activeTaskId = asString(rawGate.activeTaskId, gate.activeTaskId);
     gate.submission = normalizeSubmission(rawGate.submission);
     gate.results = Array.isArray(rawGate.results) ? (rawGate.results as typeof gate.results) : [];
+    gate.checkHistory = Array.isArray(rawGate.checkHistory)
+      ? rawGate.checkHistory.filter(isRecord).map((item) => ({
+          id: asString(item.id, crypto.randomUUID()),
+          status: item.status === "pass" || item.status === "revise" ? item.status : "pending",
+          results: Array.isArray(item.results) ? (item.results as typeof gate.results) : [],
+          linkedEvidenceIds: Array.isArray(item.linkedEvidenceIds)
+            ? item.linkedEvidenceIds.filter((id): id is string => typeof id === "string")
+            : [],
+          completedTaskIds: Array.isArray(item.completedTaskIds)
+            ? item.completedTaskIds.filter((id): id is string => typeof id === "string")
+            : [],
+          reflection: asString(item.reflection),
+          createdAt: asString(item.createdAt, new Date().toISOString()),
+        }))
+      : [];
     gate.status = rawGate.status === "pass" || rawGate.status === "revise" ? rawGate.status : "pending";
     gate.passedAt = typeof rawGate.passedAt === "string" ? rawGate.passedAt : undefined;
 
@@ -132,7 +147,7 @@ function normalizeProject(value: unknown): MainProject | null {
           ? item.evidenceIds.filter((id): id is string => typeof id === "string")
           : [],
         aiLogId: typeof item.aiLogId === "string" ? item.aiLogId : undefined,
-        status: item.status === "reversed" ? "reversed" : "active",
+        status: item.status === "draft" || item.status === "reversed" ? item.status : "active",
         outcome: asString(item.outcome),
         createdAt: asString(item.createdAt, new Date().toISOString()),
       }))
@@ -195,6 +210,8 @@ function migrateV2(raw: UnknownRecord): AppState {
     ? raw.coachLogs.filter(isRecord).map((item) => ({
         ...(item as unknown as AppState["coachLogs"][number]),
         adopted: item.adopted === true,
+        feedbackNote: asString(item.feedbackNote),
+        adoptedAt: typeof item.adoptedAt === "string" ? item.adoptedAt : undefined,
         decisionId: typeof item.decisionId === "string" ? item.decisionId : undefined,
       }))
     : [];

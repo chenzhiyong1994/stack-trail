@@ -16,6 +16,7 @@ import {
   Gauge,
   GitCommit,
   Home,
+  History,
   Import,
   Lightbulb,
   Link2,
@@ -30,7 +31,6 @@ import {
   Plus,
   RotateCcw,
   Save,
-  Search,
   Send,
   Sparkles,
   Target,
@@ -51,7 +51,7 @@ import {
   getTaskScheduleStatus,
   getWeeklyLoad,
   recordActivity,
-  reviewSubmission,
+  runGateCheck,
   snapshotSubmission,
   type AbilityDimension,
   type AppState,
@@ -65,6 +65,7 @@ import {
 } from "./domain";
 import { SectionTitle, StatusPill, SubmissionEditor, formatDate, type UpdateState } from "./components/shared";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { EvidenceCenter as EvidenceCenterV04 } from "./features/evidence/EvidenceCenter";
 import { cloneState } from "./state";
 import { downloadBackup, loadState, parseBackup, saveState } from "./storage";
 
@@ -280,7 +281,7 @@ function Warmup({
 }: {
   state: AppState;
   updateState: UpdateState;
-  openCoach: (stage: string, task: string, submission: Submission, rubric: string[]) => void;
+  openCoach: (stage: string, task: string, submission: Submission, rubric: string[], gateId?: GateId, taskId?: string) => void;
 }) {
   const [activeDay, setActiveDay] = useState(state.warmup.find((day) => !day.completed)?.id ?? 3);
   const day = state.warmup[activeDay - 1];
@@ -346,7 +347,7 @@ function ProjectWorkspace({
 }: {
   state: AppState;
   updateState: UpdateState;
-  openCoach: (stage: string, task: string, submission: Submission, rubric: string[]) => void;
+  openCoach: (stage: string, task: string, submission: Submission, rubric: string[], gateId?: GateId, taskId?: string) => void;
 }) {
   const [activeGate, setActiveGate] = useState<GateId>(
     state.project ? gateOrder.find((id) => state.project?.gates[id].status !== "pass") ?? "release" : "topic",
@@ -357,6 +358,7 @@ function ProjectWorkspace({
     ...defaultProjectPlan(),
   });
   const [selectedWeek, setSelectedWeek] = useState(() => (state.project ? getProjectWeek(state.project) : 1));
+  const [versionNote, setVersionNote] = useState("");
 
   if (!state.project) {
     const warmupDone = state.warmup.every((day) => day.completed);
@@ -410,9 +412,19 @@ function ProjectWorkspace({
 
   const saveVersion = () => {
     updateState((draft) => {
-      const current = draft.project!.gates[activeGate].tasks.find((item) => item.id === task.id)!;
-      current.submission.versions.unshift(snapshotSubmission(current.submission, `第 ${current.submission.versions.length + 1} 版`));
+      const project = draft.project!;
+      const current = project.gates[activeGate].tasks.find((item) => item.id === task.id)!;
+      const note = versionNote.trim() || `第 ${current.submission.versions.length + 1} 版`;
+      current.submission.versions.unshift(snapshotSubmission(current.submission, note));
+      recordActivity(project, {
+        type: "task",
+        label: `保存版本：${current.title}`,
+        detail: note,
+        gateId: activeGate,
+        taskId: task.id,
+      });
     });
+    setVersionNote("");
   };
 
   const buildGateSummary = () => {
@@ -434,18 +446,7 @@ function ProjectWorkspace({
 
   const runCheck = () => {
     updateState((draft) => {
-      const current = draft.project!.gates[activeGate];
-      const evidenceCount = draft.project!.evidence.filter((item) => item.linkedGateId === activeGate).length;
-      current.results = reviewSubmission(current.submission, current.rubric, evidenceCount);
-      const tasksComplete = current.tasks.every((item) => item.status === "done");
-      current.status = tasksComplete && current.results.every((item) => item.status === "pass") && current.submission.reflection.trim().length >= 20 ? "pass" : "revise";
-      current.passedAt = current.status === "pass" ? new Date().toISOString() : undefined;
-      if (current.status === "pass") {
-        const nextGateId = gateOrder[gateOrder.indexOf(activeGate) + 1];
-        const nextGate = nextGateId ? draft.project!.gates[nextGateId] : null;
-        if (nextGate && nextGate.tasks[0].status === "todo") nextGate.tasks[0].status = "doing";
-        if (!nextGateId) draft.project!.status = "completed";
-      }
+      runGateCheck(draft.project!, activeGate);
     });
   };
 
@@ -612,8 +613,9 @@ function ProjectWorkspace({
             })}
           />
           <div className="gate-actions">
+            <label className="version-note-field"><span>版本变化</span><input value={versionNote} onChange={(event) => setVersionNote(event.target.value)} placeholder="例如：根据访谈缩小用户范围" /></label>
             <button className="secondary" onClick={saveVersion} disabled={!task.submission.artifact.trim()}><GitCommit size={16} /> 保存版本</button>
-            <button className="coach-button" onClick={() => openCoach(gate.title, `${task.title}：${task.objective}`, task.submission, task.rubric)}>
+            <button className="coach-button" onClick={() => openCoach(gate.title, `${task.title}：${task.objective}`, task.submission, task.rubric, activeGate, task.id)}>
               <Bot size={17} /> AI 陪练
             </button>
             <button
@@ -686,6 +688,19 @@ function ProjectWorkspace({
               {gate.status === "revise" ? <div className="reflection-reminder">{!allTasksDone ? "先完成本关全部任务。" : gate.submission.reflection.trim().length < 20 ? "还需完成至少 20 字的阶段复盘。" : "按逐项建议补齐材料后重新预检。"}</div> : null}
             </div>
           ) : null}
+          {gate.checkHistory.length ? (
+            <details className="check-history">
+              <summary><GitCommit size={15} /> 检查历史 · {gate.checkHistory.length} 次</summary>
+              <div>
+                {gate.checkHistory.map((check, index) => (
+                  <article key={check.id}>
+                    <span>#{gate.checkHistory.length - index}</span>
+                    <div><strong>{check.status === "pass" ? "通过" : "需修改"} · {check.results.filter((item) => item.status === "pass").length}/{check.results.length} 项</strong><small>{formatDate(check.createdAt)} · {check.completedTaskIds.length} 个任务 · {check.linkedEvidenceIds.length} 条证据</small></div>
+                  </article>
+                ))}
+              </div>
+            </details>
+          ) : null}
         </section>
 
         <aside className="rubric-rail">
@@ -728,187 +743,6 @@ const evidenceTypeLabels: Record<EvidenceType, string> = {
   interview: "访谈",
   test: "测试记录",
 };
-
-function EvidenceCenter({
-  state,
-  updateState,
-}: {
-  state: AppState;
-  updateState: UpdateState;
-}) {
-  const [tab, setTab] = useState<"evidence" | "decision" | "version">("evidence");
-  const [query, setQuery] = useState("");
-  const [showEvidenceForm, setShowEvidenceForm] = useState(false);
-  const [showDecisionForm, setShowDecisionForm] = useState(false);
-  const [evidenceForm, setEvidenceForm] = useState({
-    title: "",
-    type: "interview" as EvidenceType,
-    url: "",
-    note: "",
-    source: "",
-    linkedGateId: "topic" as GateId,
-    linkedTaskId: "topic-user",
-    tags: "",
-  });
-  const [decisionForm, setDecisionForm] = useState({
-    gateId: "topic" as GateId,
-    taskId: "topic-user",
-    question: "",
-    options: "",
-    choice: "",
-    rationale: "",
-  });
-
-  if (!state.project) {
-    return <div className="page"><SectionTitle eyebrow="PROJECT MEMORY" title="成果会成为项目的长期记忆" description="创建主项目后，在这里组织证据、决策和版本历史。" /><div className="empty-state"><Database size={38} /><h3>还没有主项目</h3><p>先建立项目路线。</p></div></div>;
-  }
-
-  const project = state.project;
-  const filteredEvidence = project.evidence.filter((item) => {
-    const haystack = `${item.title} ${item.note} ${item.source} ${item.tags.join(" ")}`.toLowerCase();
-    return haystack.includes(query.toLowerCase());
-  });
-  const versions = gateOrder.flatMap((gateId) => {
-    const gate = project.gates[gateId];
-    return [
-      ...gate.tasks.flatMap((task) => task.submission.versions.map((version) => ({ ...version, gate: gate.title, task: task.title }))),
-      ...gate.submission.versions.map((version) => ({ ...version, gate: gate.title, task: "关卡总结" })),
-    ];
-  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const selectedEvidenceGate = project.gates[evidenceForm.linkedGateId];
-  const selectedDecisionGate = project.gates[decisionForm.gateId];
-
-  return (
-    <div className="page">
-      <SectionTitle eyebrow="PROJECT MEMORY" title="让每个判断都能回到证据" description="集中管理访谈、测试、链接、关键取舍与成果版本。它们会自动进入能力证据和作品集。" />
-      <div className="asset-stats">
-        <div><strong>{project.evidence.length}</strong><span>结构化证据</span></div>
-        <div><strong>{project.decisions.length}</strong><span>关键决策</span></div>
-        <div><strong>{versions.length}</strong><span>成果版本</span></div>
-        <div><strong>{state.coachLogs.length}</strong><span>陪练记录 · {state.coachLogs.filter((log) => log.helpful).length} 有效 · {state.coachLogs.filter((log) => log.adopted).length} 采纳</span></div>
-      </div>
-      <div className="asset-tabs">
-        <button className={tab === "evidence" ? "active" : ""} onClick={() => setTab("evidence")}><Database size={16} /> 证据库</button>
-        <button className={tab === "decision" ? "active" : ""} onClick={() => setTab("decision")}><Compass size={16} /> 决策日志</button>
-        <button className={tab === "version" ? "active" : ""} onClick={() => setTab("version")}><GitCommit size={16} /> 版本时间线</button>
-      </div>
-
-      {tab === "evidence" ? (
-        <>
-          <div className="asset-toolbar">
-            <label className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、来源或标签" /></label>
-            <button className="primary" onClick={() => setShowEvidenceForm((value) => !value)}><Plus size={16} /> 添加证据</button>
-          </div>
-          {showEvidenceForm ? (
-            <section className="asset-form">
-              <div className="asset-form-head"><div><span className="eyebrow">NEW EVIDENCE</span><h3>记录一条可定位证据</h3></div><button aria-label="关闭证据表单" onClick={() => setShowEvidenceForm(false)}><X size={18} /></button></div>
-              <label>证据标题<input value={evidenceForm.title} onChange={(event) => setEvidenceForm({ ...evidenceForm, title: event.target.value })} placeholder="例如：访谈 02 · 交接漏项" /></label>
-              <label>证据类型<select value={evidenceForm.type} onChange={(event) => setEvidenceForm({ ...evidenceForm, type: event.target.value as EvidenceType })}>{Object.entries(evidenceTypeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-              <label>来源<input value={evidenceForm.source} onChange={(event) => setEvidenceForm({ ...evidenceForm, source: event.target.value })} placeholder="访谈对象、测试轮次或数据来源" /></label>
-              <label>链接（可选）<input value={evidenceForm.url} onChange={(event) => setEvidenceForm({ ...evidenceForm, url: event.target.value })} placeholder="https://..." /></label>
-              <label>关联关卡<select value={evidenceForm.linkedGateId} onChange={(event) => {
-                const gateId = event.target.value as GateId;
-                setEvidenceForm({ ...evidenceForm, linkedGateId: gateId, linkedTaskId: project.gates[gateId].tasks[0].id });
-              }}>{gateOrder.map((gateId) => <option value={gateId} key={gateId}>{project.gates[gateId].title}</option>)}</select></label>
-              <label>关联任务<select value={evidenceForm.linkedTaskId} onChange={(event) => setEvidenceForm({ ...evidenceForm, linkedTaskId: event.target.value })}>{selectedEvidenceGate.tasks.map((task) => <option value={task.id} key={task.id}>{task.title}</option>)}</select></label>
-              <label className="full">内容摘要<textarea value={evidenceForm.note} onChange={(event) => setEvidenceForm({ ...evidenceForm, note: event.target.value })} placeholder="记录观察到的事实；把解释与事实分开。" /></label>
-              <label className="full">标签<input value={evidenceForm.tags} onChange={(event) => setEvidenceForm({ ...evidenceForm, tags: event.target.value })} placeholder="用逗号分隔，例如：高频, 阻断, 反例" /></label>
-              <button
-                className="primary"
-                disabled={!evidenceForm.title.trim() || !evidenceForm.note.trim()}
-                onClick={() => {
-                  updateState((draft) => {
-                    draft.project!.evidence.unshift({
-                      ...evidenceForm,
-                      id: crypto.randomUUID(),
-                      tags: evidenceForm.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
-                      stance: "support",
-                      strength: "medium",
-                      createdAt: new Date().toISOString(),
-                    });
-                  });
-                  setEvidenceForm({ ...evidenceForm, title: "", url: "", note: "", source: "", tags: "" });
-                  setShowEvidenceForm(false);
-                }}
-              >
-                保存证据
-              </button>
-            </section>
-          ) : null}
-          <section className="evidence-grid">
-            {filteredEvidence.length ? filteredEvidence.map((item) => {
-              const linkedTask = project.gates[item.linkedGateId].tasks.find((task) => task.id === item.linkedTaskId);
-              return (
-                <article key={item.id}>
-                  <header><span className="evidence-type">{evidenceTypeLabels[item.type]}</span><time>{formatDate(item.createdAt)}</time></header>
-                  <h3>{item.title}</h3><p>{item.note}</p>
-                  <div className="evidence-linkage"><span>{project.gates[item.linkedGateId].title}</span><ChevronRight size={12} /><span>{linkedTask?.title ?? "未关联任务"}</span></div>
-                  <footer><div>{item.tags.map((tag) => <em key={tag}>#{tag}</em>)}</div>{item.url ? <a href={item.url} target="_blank" rel="noreferrer"><Link2 size={14} /> 打开来源</a> : <span>{item.source || "本地记录"}</span>}</footer>
-                </article>
-              );
-            }) : <div className="empty-state"><Database size={34} /><h3>还没有匹配的证据</h3><p>从一条访谈或测试观察开始。</p></div>}
-          </section>
-        </>
-      ) : null}
-
-      {tab === "decision" ? (
-        <>
-          <div className="asset-toolbar"><p>记录“当时为什么这样选”，避免作品集只剩结果没有判断。</p><button className="primary" onClick={() => setShowDecisionForm((value) => !value)}><Plus size={16} /> 记录决策</button></div>
-          {showDecisionForm ? (
-            <section className="asset-form">
-              <div className="asset-form-head"><div><span className="eyebrow">DECISION NOTE</span><h3>留下取舍路径</h3></div><button aria-label="关闭决策表单" onClick={() => setShowDecisionForm(false)}><X size={18} /></button></div>
-              <label>关联关卡<select value={decisionForm.gateId} onChange={(event) => {
-                const gateId = event.target.value as GateId;
-                setDecisionForm({ ...decisionForm, gateId, taskId: project.gates[gateId].tasks[0].id });
-              }}>{gateOrder.map((gateId) => <option value={gateId} key={gateId}>{project.gates[gateId].title}</option>)}</select></label>
-              <label>关联任务<select value={decisionForm.taskId} onChange={(event) => setDecisionForm({ ...decisionForm, taskId: event.target.value })}>{selectedDecisionGate.tasks.map((task) => <option value={task.id} key={task.id}>{task.title}</option>)}</select></label>
-              <label className="full">要回答的问题<input value={decisionForm.question} onChange={(event) => setDecisionForm({ ...decisionForm, question: event.target.value })} placeholder="例如：首版是否加入自动分类？" /></label>
-              <label>考虑过的选项<textarea value={decisionForm.options} onChange={(event) => setDecisionForm({ ...decisionForm, options: event.target.value })} placeholder="A / B / 延后…" /></label>
-              <label>最终选择<textarea value={decisionForm.choice} onChange={(event) => setDecisionForm({ ...decisionForm, choice: event.target.value })} /></label>
-              <label className="full">依据与取舍<textarea value={decisionForm.rationale} onChange={(event) => setDecisionForm({ ...decisionForm, rationale: event.target.value })} placeholder="引用证据、约束和放弃了什么。" /></label>
-              <button
-                className="primary"
-                disabled={!decisionForm.question.trim() || !decisionForm.choice.trim() || !decisionForm.rationale.trim()}
-                onClick={() => {
-                  updateState((draft) => {
-                    draft.project!.decisions.unshift({
-                      ...decisionForm,
-                      id: crypto.randomUUID(),
-                      evidenceIds: [],
-                      status: "active",
-                      outcome: "",
-                      createdAt: new Date().toISOString(),
-                    });
-                  });
-                  setDecisionForm({ ...decisionForm, question: "", options: "", choice: "", rationale: "" });
-                  setShowDecisionForm(false);
-                }}
-              >
-                保存决策
-              </button>
-            </section>
-          ) : null}
-          <section className="decision-list">
-            {project.decisions.length ? project.decisions.map((decision, index) => (
-              <article key={decision.id}>
-                <span className="decision-index">D{String(project.decisions.length - index).padStart(2, "0")}</span>
-                <div><header><span>{project.gates[decision.gateId].title}</span><time>{formatDate(decision.createdAt)}</time></header><h3>{decision.question}</h3><p><strong>选择：</strong>{decision.choice}</p><blockquote>{decision.rationale}</blockquote>{decision.options ? <small>曾考虑：{decision.options}</small> : null}</div>
-              </article>
-            )) : <div className="empty-state"><Compass size={34} /><h3>还没有关键决策</h3><p>第一次改变范围、流程或优先级时记一条。</p></div>}
-          </section>
-        </>
-      ) : null}
-
-      {tab === "version" ? (
-        <section className="version-timeline">
-          {versions.length ? versions.map((version) => (
-            <article key={version.id}><span className="version-dot" /><div><header><strong>V{version.version} · {version.note}</strong><time>{formatDate(version.createdAt)}</time></header><small>{version.gate} / {version.task}</small><p>{version.artifact.slice(0, 180)}{version.artifact.length > 180 ? "…" : ""}</p></div></article>
-          )) : <div className="empty-state"><GitCommit size={34} /><h3>还没有保存版本</h3><p>在任务编辑器中点击“保存版本”，记录关键迭代节点。</p></div>}
-        </section>
-      ) : null}
-    </div>
-  );
-}
 
 function AbilityMap({ state }: { state: AppState }) {
   const evidenceByAbility = useMemo(() => {
@@ -1108,14 +942,18 @@ function TuningLog({
 
 function CoachPanel({
   context,
+  history,
   onClose,
   onSave,
   onUpdate,
+  onConvert,
 }: {
-  context: { stage: string; task: string; submission: Submission; rubric: string[]; project: string };
+  context: { stage: string; task: string; submission: Submission; rubric: string[]; project: string; gateId?: GateId; taskId?: string };
+  history: CoachLog[];
   onClose: () => void;
   onSave: (log: CoachLog) => void;
-  onUpdate: (id: string, patch: Pick<CoachLog, "helpful" | "adopted">) => void;
+  onUpdate: (id: string, patch: Partial<Pick<CoachLog, "helpful" | "adopted" | "feedbackNote" | "adoptedAt">>) => void;
+  onConvert: (id: string) => void;
 }) {
   const [mode, setMode] = useState<CoachMode>("question");
   const [loading, setLoading] = useState(false);
@@ -1127,6 +965,8 @@ function CoachPanel({
   const [savedLogId, setSavedLogId] = useState<string | null>(null);
   const [helpful, setHelpful] = useState<boolean | undefined>();
   const [adopted, setAdopted] = useState(false);
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const run = async (selectedMode: CoachMode) => {
     setMode(selectedMode);
@@ -1134,6 +974,7 @@ function CoachPanel({
     setSavedLogId(null);
     setHelpful(undefined);
     setAdopted(false);
+    setFeedbackNote("");
     try {
       const result = await fetch("/api/coach", {
         method: "POST",
@@ -1199,6 +1040,7 @@ function CoachPanel({
                       id,
                       mode,
                       stage: context.stage,
+                      taskId: context.taskId,
                       content: response.content,
                       source: response.source,
                       model: response.meta?.model,
@@ -1207,6 +1049,8 @@ function CoachPanel({
                       outputTokens: response.meta?.outputTokens,
                       helpful,
                       adopted,
+                      feedbackNote,
+                      adoptedAt: adopted ? new Date().toISOString() : undefined,
                       createdAt: new Date().toISOString(),
                     });
                     setSavedLogId(id);
@@ -1220,7 +1064,7 @@ function CoachPanel({
                   onClick={() => {
                     const next = !adopted;
                     setAdopted(next);
-                    onUpdate(savedLogId!, { adopted: next });
+                    onUpdate(savedLogId!, { adopted: next, adoptedAt: next ? new Date().toISOString() : undefined });
                   }}
                 >
                   <Check size={14} /> {adopted ? "已采纳" : "采纳建议"}
@@ -1247,7 +1091,41 @@ function CoachPanel({
                   无
                 </button>
               </div>
+              {helpful === false ? (
+                <label className="coach-feedback-note">哪里没有帮助？
+                  <textarea
+                    value={feedbackNote}
+                    onChange={(event) => {
+                      setFeedbackNote(event.target.value);
+                      if (savedLogId) onUpdate(savedLogId, { feedbackNote: event.target.value });
+                    }}
+                    placeholder="例如：没有引用当前证据、建议过于宽泛、忽略了项目约束"
+                  />
+                </label>
+              ) : null}
+              <button className="coach-to-decision" disabled={!savedLogId} onClick={() => onConvert(savedLogId!)}>
+                <GitCommit size={14} /> 转为决策草稿
+              </button>
             </article>
+          ) : null}
+        </div>
+        <div className="coach-history">
+          <button onClick={() => setHistoryOpen((value) => !value)}><History size={14} /> 历史记录 · {history.length}<ChevronRight size={13} /></button>
+          {historyOpen ? (
+            <div>
+              {history.slice(0, 6).map((log) => (
+                <article key={log.id}>
+                  <header><strong>{modeConfig[log.mode].label}</strong><span>{formatDate(log.createdAt)} · {log.source === "model" ? "模型" : "降级"}</span></header>
+                  <p>{log.content.slice(0, 120)}{log.content.length > 120 ? "…" : ""}</p>
+                  <footer>
+                    <span>{log.helpful === true ? "有帮助" : log.helpful === false ? `无帮助${log.feedbackNote ? `：${log.feedbackNote}` : ""}` : "未反馈"}</span>
+                    <span>{log.decisionId ? "已转为决策" : log.adopted ? "已采纳" : "未采纳"}</span>
+                  </footer>
+                  {!log.decisionId ? <button onClick={() => onConvert(log.id)}><GitCommit size={12} /> 转为决策草稿</button> : null}
+                </article>
+              ))}
+              {!history.length ? <p className="coach-history-empty">还没有保存过陪练记录。</p> : null}
+            </div>
           ) : null}
         </div>
         <footer><Compass size={15} /> AI 输出是建议；你负责验证事实、处理隐私并作出最终判断。</footer>
@@ -1261,7 +1139,7 @@ export default function App() {
   const [view, setView] = useState<ViewId>("home");
   const [mobileNav, setMobileNav] = useState(false);
   const [coachContext, setCoachContext] = useState<{
-    stage: string; task: string; submission: Submission; rubric: string[]; project: string;
+    stage: string; task: string; submission: Submission; rubric: string[]; project: string; gateId?: GateId; taskId?: string;
   } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -1282,14 +1160,14 @@ export default function App() {
     return <Onboarding onComplete={(profile) => updateState((draft) => { draft.profile = profile; })} />;
   }
 
-  const openCoach = (stage: string, task: string, submission: Submission, rubric: string[]) =>
-    setCoachContext({ stage, task, submission, rubric, project: state.project?.title ?? "用户访谈洞察整理器" });
+  const openCoach = (stage: string, task: string, submission: Submission, rubric: string[], gateId?: GateId, taskId?: string) =>
+    setCoachContext({ stage, task, submission, rubric, project: state.project?.title ?? "用户访谈洞察整理器", gateId, taskId });
 
   const page = {
     home: <Dashboard state={state} onNavigate={setView} updateState={updateState} />,
     warmup: <Warmup state={state} updateState={updateState} openCoach={openCoach} />,
     project: <ProjectWorkspace state={state} updateState={updateState} openCoach={openCoach} />,
-    evidence: <EvidenceCenter state={state} updateState={updateState} />,
+    evidence: <EvidenceCenterV04 state={state} updateState={updateState} />,
     ability: <AbilityMap state={state} />,
     portfolio: <Portfolio state={state} updateState={updateState} />,
     tuning: <TuningLog state={state} updateState={updateState} />,
@@ -1335,12 +1213,59 @@ export default function App() {
       {coachContext ? (
         <CoachPanel
           context={coachContext}
+          history={state.coachLogs.filter((log) => !coachContext.taskId || log.taskId === coachContext.taskId)}
           onClose={() => setCoachContext(null)}
-          onSave={(log) => updateState((draft) => { draft.coachLogs.unshift(log); })}
+          onSave={(log) => updateState((draft) => {
+            draft.coachLogs.unshift(log);
+            if (draft.project) {
+              recordActivity(draft.project, {
+                type: "coach",
+                label: `保存 AI 陪练：${modeConfig[log.mode].label}`,
+                detail: `${log.source === "model" ? "模型回复" : "静态降级"} · ${log.helpful === false ? "无帮助" : "待评估"}`,
+                gateId: coachContext.gateId,
+                taskId: coachContext.taskId,
+                createdAt: log.createdAt,
+              });
+            }
+          })}
           onUpdate={(id, patch) => updateState((draft) => {
             const log = draft.coachLogs.find((item) => item.id === id);
             if (log) Object.assign(log, patch);
           })}
+          onConvert={(logId) => {
+            updateState((draft) => {
+              if (!draft.project) return;
+              const log = draft.coachLogs.find((item) => item.id === logId);
+              if (!log || log.decisionId) return;
+              const gateId = coachContext.gateId ?? gateOrder.find((id) => draft.project!.gates[id].title === log.stage) ?? "topic";
+              const taskId = log.taskId ?? draft.project.gates[gateId].activeTaskId;
+              const decisionId = crypto.randomUUID();
+              draft.project.decisions.unshift({
+                id: decisionId,
+                gateId,
+                taskId,
+                question: `如何处理这条 ${modeConfig[log.mode].label} 建议？`,
+                options: "采纳 / 部分采纳 / 拒绝",
+                choice: log.adopted ? "采纳" : "待判断",
+                rationale: `AI 建议：${log.content}`,
+                evidenceIds: [],
+                aiLogId: log.id,
+                status: "draft",
+                outcome: "",
+                createdAt: new Date().toISOString(),
+              });
+              log.decisionId = decisionId;
+              recordActivity(draft.project, {
+                type: "coach",
+                label: "AI 建议转为决策草稿",
+                detail: modeConfig[log.mode].label,
+                gateId,
+                taskId,
+              });
+            });
+            setCoachContext(null);
+            setView("evidence");
+          }}
         />
       ) : null}
     </div>

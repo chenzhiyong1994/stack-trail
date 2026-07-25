@@ -13,6 +13,7 @@ import {
   getTasksForWeek,
   getWeeklyLoad,
   reviewSubmission,
+  runGateCheck,
   snapshotSubmission,
 } from "./domain";
 import { migrateState } from "./storage";
@@ -122,6 +123,44 @@ describe("Stack Trail domain", () => {
     expect(reviewSubmission(submission, ["至少 3 份独立问题证据"], 3)[0].status).toBe("pass");
   });
 
+  it("keeps immutable gate-check history instead of overwriting prior conclusions", () => {
+    const project = createProject({ title: "检查历史", summary: "保留每次检查", plan: defaultProjectPlan() });
+    const gate = project.gates.topic;
+    gate.tasks.forEach((task) => { task.status = "done"; });
+    gate.submission = {
+      ...emptySubmission(),
+      artifact: "完整的项目挑战书、用户边界、场景、替代方案和目标结果。".repeat(8),
+      rationale: "基于三次独立访谈和一条反向观察，我们选择继续验证高频交接遗漏场景。",
+      aiContribution: "AI 负责整理表达，我检查原始记录、冲突证据和最终范围。",
+      evidence: "E1、E2、E3 均可定位到访谈记录。",
+      reflection: "第一次检查后继续保留反例，并在下一轮验证中确认目标用户边界。",
+    };
+    project.evidence = [1, 2, 3].map((index) => ({
+      id: `e${index}`,
+      title: `访谈 ${index}`,
+      type: "interview",
+      url: "",
+      note: "可定位的原始观察",
+      source: `用户 ${index}`,
+      linkedGateId: "topic",
+      linkedTaskId: "topic-evidence",
+      tags: [],
+      stance: "support",
+      strength: "strong",
+      createdAt: `2026-07-0${index}T00:00:00.000Z`,
+    }));
+
+    const passed = runGateCheck(project, "topic");
+    project.evidence = project.evidence.slice(0, 1);
+    const revised = runGateCheck(project, "topic");
+
+    expect(passed.status).toBe("pass");
+    expect(revised.status).toBe("revise");
+    expect(gate.checkHistory).toHaveLength(2);
+    expect(gate.checkHistory[1].status).toBe("pass");
+    expect(gate.checkHistory[1].linkedEvidenceIds).toHaveLength(3);
+  });
+
   it("migrates v1 project progress without losing submitted material", () => {
     const migrated = migrateState({
       schemaVersion: 1,
@@ -213,5 +252,45 @@ describe("Stack Trail domain", () => {
     expect(repaired.project?.gates.topic.tasks).toHaveLength(4);
     expect(repaired.project?.gates.topic.tasks[0].submission.versions).toEqual([]);
     expect(repaired.project?.plan.durationWeeks).toBe(8);
+  });
+
+  it("preserves v0.4 decision drafts, gate history and explicit AI feedback", () => {
+    const state = createInitialState();
+    state.project = createProject({ title: "项目记忆", summary: "迁移项目记忆字段", plan: defaultProjectPlan() });
+    state.project.decisions.push({
+      id: "draft-1",
+      gateId: "topic",
+      taskId: "topic-scene",
+      question: "如何处理 AI 建议？",
+      options: "采纳 / 拒绝",
+      choice: "待判断",
+      rationale: "AI 建议正文",
+      evidenceIds: [],
+      aiLogId: "coach-1",
+      status: "draft",
+      outcome: "",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    });
+    state.coachLogs.push({
+      id: "coach-1",
+      mode: "next",
+      stage: "选题关",
+      taskId: "topic-scene",
+      content: "补一条证据",
+      source: "fallback",
+      helpful: false,
+      feedbackNote: "没有引用现有证据",
+      decisionId: "draft-1",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    });
+
+    const migrated = migrateState(state);
+    expect(migrated.project?.decisions[0].status).toBe("draft");
+    expect(migrated.coachLogs[0]).toMatchObject({
+      helpful: false,
+      feedbackNote: "没有引用现有证据",
+      decisionId: "draft-1",
+    });
+    expect(migrated.project?.gates.topic.checkHistory).toEqual([]);
   });
 });

@@ -101,8 +101,19 @@ export interface Gate {
   activeTaskId: string;
   submission: Submission;
   results: RubricResult[];
+  checkHistory: GateCheckSnapshot[];
   status: ReviewStatus;
   passedAt?: string;
+}
+
+export interface GateCheckSnapshot {
+  id: string;
+  status: ReviewStatus;
+  results: RubricResult[];
+  linkedEvidenceIds: string[];
+  completedTaskIds: string[];
+  reflection: string;
+  createdAt: string;
 }
 
 export interface ProjectPlan {
@@ -141,7 +152,7 @@ export interface DecisionRecord {
   rationale: string;
   evidenceIds: string[];
   aiLogId?: string;
-  status: "active" | "reversed";
+  status: "draft" | "active" | "reversed";
   outcome: string;
   createdAt: string;
 }
@@ -199,6 +210,8 @@ export interface CoachLog {
   outputTokens?: number;
   helpful?: boolean;
   adopted?: boolean;
+  feedbackNote?: string;
+  adoptedAt?: string;
   decisionId?: string;
   createdAt: string;
 }
@@ -244,7 +257,7 @@ type TaskBlueprint = Omit<
   ProjectTask,
   "status" | "submission" | "plannedDate" | "plannedWeek" | "actualMinutes" | "blocker" | "completionNote" | "lastWorkedAt"
 >;
-type GateBlueprint = Omit<Gate, "tasks" | "activeTaskId" | "submission" | "results" | "status"> & {
+type GateBlueprint = Omit<Gate, "tasks" | "activeTaskId" | "submission" | "results" | "checkHistory" | "status"> & {
   tasks: TaskBlueprint[];
 };
 
@@ -336,6 +349,7 @@ const createGate = (blueprint: GateBlueprint): Gate => ({
   activeTaskId: blueprint.tasks[0].id,
   submission: emptySubmission(),
   results: [],
+  checkHistory: [],
   status: "pending",
 });
 
@@ -462,6 +476,47 @@ export function reviewSubmission(submission: Submission, rubric: string[], linke
       next: ready ? "保留证据并完成关卡复盘。" : next,
     };
   });
+}
+
+export function runGateCheck(project: MainProject, gateId: GateId): GateCheckSnapshot {
+  const gate = project.gates[gateId];
+  const linkedEvidence = project.evidence.filter((item) => item.linkedGateId === gateId);
+  const completedTaskIds = gate.tasks.filter((item) => item.status === "done").map((item) => item.id);
+  const results = reviewSubmission(gate.submission, gate.rubric, linkedEvidence.length);
+  const status: ReviewStatus =
+    completedTaskIds.length === gate.tasks.length &&
+    results.every((item) => item.status === "pass") &&
+    gate.submission.reflection.trim().length >= 20
+      ? "pass"
+      : "revise";
+  const snapshot: GateCheckSnapshot = {
+    id: crypto.randomUUID(),
+    status,
+    results: results.map((item) => ({ ...item })),
+    linkedEvidenceIds: linkedEvidence.map((item) => item.id),
+    completedTaskIds,
+    reflection: gate.submission.reflection,
+    createdAt: new Date().toISOString(),
+  };
+
+  gate.results = results;
+  gate.status = status;
+  gate.passedAt = status === "pass" ? snapshot.createdAt : undefined;
+  gate.checkHistory.unshift(snapshot);
+  if (status === "pass") {
+    const nextGateId = gateOrder[gateOrder.indexOf(gateId) + 1];
+    const nextGate = nextGateId ? project.gates[nextGateId] : null;
+    if (nextGate && nextGate.tasks[0].status === "todo") nextGate.tasks[0].status = "doing";
+    if (!nextGateId) project.status = "completed";
+  }
+  recordActivity(project, {
+    type: "gate",
+    label: `${gate.title}检查：${status === "pass" ? "通过" : "需修改"}`,
+    detail: `${results.filter((item) => item.status === "pass").length}/${results.length} 项达到材料要求 · ${linkedEvidence.length} 条证据`,
+    gateId,
+    createdAt: snapshot.createdAt,
+  });
+  return snapshot;
 }
 
 export function getTaskCompletion(project: MainProject): { done: number; total: number; percent: number } {
