@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -63,12 +63,18 @@ import {
 } from "./domain";
 import { SectionTitle, StatusPill, SubmissionEditor, formatDate, type UpdateState } from "./components/shared";
 import { Onboarding } from "./features/onboarding/Onboarding";
-import { EvidenceCenter as EvidenceCenterV04 } from "./features/evidence/EvidenceCenter";
-import { Portfolio as PortfolioV05 } from "./features/portfolio/Portfolio";
-import { AbilityMap as AbilityMapV05 } from "./features/ability/AbilityMap";
-import { BackupCenter } from "./features/backup/BackupCenter";
+import { useDialogFocus } from "./hooks/useDialogFocus";
 import { cloneState } from "./state";
 import { loadStateWithReport, saveState } from "./storage";
+
+const EvidenceCenterV04 = lazy(() => import("./features/evidence/EvidenceCenter").then((module) => ({ default: module.EvidenceCenter })));
+const PortfolioV05 = lazy(() => import("./features/portfolio/Portfolio").then((module) => ({ default: module.Portfolio })));
+const AbilityMapV05 = lazy(() => import("./features/ability/AbilityMap").then((module) => ({ default: module.AbilityMap })));
+const BackupCenter = lazy(() => import("./features/backup/BackupCenter").then((module) => ({ default: module.BackupCenter })));
+
+function PageLoading() {
+  return <div className="page-loading" role="status" aria-live="polite"><i /><span>正在打开项目材料…</span></div>;
+}
 
 const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
   { id: "home", label: "成长首页", icon: Home },
@@ -294,9 +300,9 @@ function Warmup({
   return (
     <div className="page">
       <SectionTitle eyebrow="WARM-UP / 3 DAYS" title="先跑一次小闭环" description="构建“用户访谈洞察整理器”。目标不是复杂，而是第一次从问题走到真实反馈。" />
-      <div className="warmup-timeline">
+      <div className="warmup-timeline" role="group" aria-label="选择热身日期">
         {state.warmup.map((item) => (
-          <button key={item.id} className={`${activeDay === item.id ? "active" : ""} ${item.completed ? "complete" : ""}`} onClick={() => setActiveDay(item.id)}>
+          <button aria-pressed={activeDay === item.id} key={item.id} className={`${activeDay === item.id ? "active" : ""} ${item.completed ? "complete" : ""}`} onClick={() => setActiveDay(item.id)}>
             <span>{item.completed ? <Check size={16} /> : `D${item.id}`}</span>
             <div><strong>{item.title}</strong><small>{item.completed ? "已完成" : item.objective}</small></div>
           </button>
@@ -326,10 +332,11 @@ function Warmup({
             onChange={(submission) => updateState((draft) => { draft.warmup[activeDay - 1].submission = submission; })}
           />
           <div className="completion-bar">
-            <div><strong>{day.completed ? "本日已完成" : canComplete ? "材料已达到提交要求" : "继续补齐成果、依据与证据"}</strong><small>完成后仍可回来修改，已有材料不会丢失。</small></div>
+            <div id={`warmup-status-${day.id}`} role="status"><strong>{day.completed ? "本日已完成" : canComplete ? "材料已达到提交要求" : "继续补齐成果、依据与证据"}</strong><small>完成后仍可回来修改，已有材料不会丢失。</small></div>
             <button
               className={day.completed ? "secondary" : "primary"}
               disabled={!canComplete}
+              aria-describedby={`warmup-status-${day.id}`}
               onClick={() => updateState((draft) => { draft.warmup[activeDay - 1].completed = !day.completed; })}
             >
               {day.completed ? <><RotateCcw size={16} /> 重新打开</> : <><Check size={16} /> 完成 Day {day.id}</>}
@@ -363,6 +370,12 @@ function ProjectWorkspace({
 
   if (!state.project) {
     const warmupDone = state.warmup.every((day) => day.completed);
+    const projectSetupIssues = [
+      projectForm.title.trim().length < 2 ? "项目名称至少 2 字" : "",
+      projectForm.targetUser.trim().length < 2 ? "目标用户至少 2 字" : "",
+      projectForm.summary.trim().length < 15 ? "一句话挑战至少 15 字" : "",
+      projectForm.targetOutcome.trim().length < 8 ? "目标结果至少 8 字" : "",
+    ].filter(Boolean);
     const updatePlan = <K extends keyof ProjectPlan>(key: K, value: ProjectPlan[K]) =>
       setProjectForm((current) => ({ ...current, [key]: value }));
     return (
@@ -373,10 +386,10 @@ function ProjectWorkspace({
           <div className="create-form">
             {!warmupDone ? <div className="warning-strip">建议先完成三天热身；你仍可提前记录选题，但主项目关卡不会因此自动通过。</div> : null}
             <div className="create-grid">
-              <label>项目名称<input value={projectForm.title} onChange={(event) => setProjectForm({ ...projectForm, title: event.target.value })} placeholder="例如：门店异常交接助手" /></label>
-              <label>目标用户<input value={projectForm.targetUser} onChange={(event) => updatePlan("targetUser", event.target.value)} placeholder="你可以实际接触到的具体人群" /></label>
-              <label className="full">一句话挑战<textarea value={projectForm.summary} onChange={(event) => setProjectForm({ ...projectForm, summary: event.target.value })} placeholder="为哪类用户，在什么场景，解决什么问题？" /></label>
-              <label className="full">希望改变的结果<textarea value={projectForm.targetOutcome} onChange={(event) => updatePlan("targetOutcome", event.target.value)} placeholder="描述可观察的用户行为或业务结果，不写“上线某功能”。" /></label>
+              <label>项目名称<input required value={projectForm.title} onChange={(event) => setProjectForm({ ...projectForm, title: event.target.value })} placeholder="例如：门店异常交接助手" /></label>
+              <label>目标用户<input required value={projectForm.targetUser} onChange={(event) => updatePlan("targetUser", event.target.value)} placeholder="你可以实际接触到的具体人群" /></label>
+              <label className="full">一句话挑战<textarea required value={projectForm.summary} onChange={(event) => setProjectForm({ ...projectForm, summary: event.target.value })} placeholder="为哪类用户，在什么场景，解决什么问题？" /></label>
+              <label className="full">希望改变的结果<textarea required value={projectForm.targetOutcome} onChange={(event) => updatePlan("targetOutcome", event.target.value)} placeholder="描述可观察的用户行为或业务结果，不写“上线某功能”。" /></label>
               <label>开始日期<input type="date" value={projectForm.startDate} onChange={(event) => updatePlan("startDate", event.target.value)} /></label>
               <label>项目周期<select value={projectForm.durationWeeks} onChange={(event) => updatePlan("durationWeeks", Number(event.target.value))}><option value={6}>6 周</option><option value={8}>8 周</option><option value={10}>10 周</option><option value={12}>12 周</option></select></label>
               <label>每周投入<select value={projectForm.weeklyHours} onChange={(event) => updatePlan("weeklyHours", Number(event.target.value))}><option value={4}>4 小时</option><option value={6}>6 小时</option><option value={8}>8 小时</option><option value={12}>12 小时</option><option value={16}>16 小时</option></select></label>
@@ -386,7 +399,8 @@ function ProjectWorkspace({
             </div>
             <button
               className="primary"
-              disabled={projectForm.title.trim().length < 2 || projectForm.summary.trim().length < 15 || projectForm.targetUser.trim().length < 2 || projectForm.targetOutcome.trim().length < 8}
+              disabled={projectSetupIssues.length > 0}
+              aria-describedby="project-setup-status"
               onClick={() => updateState((draft) => {
                 const { title, summary, ...plan } = projectForm;
                 draft.project = createProject({ title: title.trim(), summary: summary.trim(), plan });
@@ -394,6 +408,9 @@ function ProjectWorkspace({
             >
               建立项目路线 <ArrowRight size={18} />
             </button>
+            <p id="project-setup-status" className="form-status" role="status">
+              {projectSetupIssues.length ? `还需完成：${projectSetupIssues.join("；")}。` : "项目约定已完整，可以建立路线。"}
+            </p>
           </div>
         </section>
       </div>
@@ -497,7 +514,7 @@ function ProjectWorkspace({
         </div>
         <div className="week-picker" aria-label="选择项目周">
           {Array.from({ length: state.project.plan.durationWeeks }, (_, index) => index + 1).map((item) => (
-            <button className={selectedWeek === item ? "active" : ""} onClick={() => setSelectedWeek(item)} key={item}>
+            <button aria-pressed={selectedWeek === item} className={selectedWeek === item ? "active" : ""} onClick={() => setSelectedWeek(item)} key={item}>
               <span>W{item}</span>
               <small>{getTasksForWeek(state.project!, item).filter(({ task: itemTask }) => itemTask.status === "done").length}/{getTasksForWeek(state.project!, item).length}</small>
             </button>
@@ -525,12 +542,12 @@ function ProjectWorkspace({
           }) : <div className="empty-week">本周还没有任务。可在下方任务执行卡调整计划日期。</div>}
         </div>
       </section>
-      <div className="gate-tabs">
+      <div className="gate-tabs" aria-label="项目关卡">
         {gateOrder.map((id, index) => {
           const item = state.project!.gates[id];
           const access = getGateAccess(state.project!, id);
           return (
-            <button className={`${activeGate === id ? "active" : ""} ${access === "locked" ? "locked" : ""}`} onClick={() => setActiveGate(id)} key={id}>
+            <button aria-pressed={activeGate === id} className={`${activeGate === id ? "active" : ""} ${access === "locked" ? "locked" : ""}`} onClick={() => setActiveGate(id)} key={id}>
               <span>{item.status === "pass" ? <Check size={15} /> : index + 1}</span>
               <div><strong>{item.title}</strong><small>{item.status === "pass" ? "已通过" : access === "locked" ? "等待上一关" : item.duration}</small></div>
             </button>
@@ -544,10 +561,11 @@ function ProjectWorkspace({
             <div><span className="eyebrow">GATE {gateOrder.indexOf(activeGate) + 1} · {taskDone}/{gate.tasks.length} TASKS</span><h2>{gate.question}</h2></div>
             <StatusPill status={gate.status} />
           </div>
-          <div className="task-route">
+          <div className="task-route" aria-label={`${gate.title}任务`}>
             {gate.tasks.map((item, index) => (
               <button
                 key={item.id}
+                aria-current={item.id === task.id ? "step" : undefined}
                 className={`${item.id === task.id ? "active" : ""} ${item.status}`}
                 onClick={() => {
                   setSelectedWeek(item.plannedWeek);
@@ -613,6 +631,7 @@ function ProjectWorkspace({
             <button
               className={task.status === "done" ? "secondary" : "primary"}
               disabled={task.status !== "done" && taskCompletionIssues.length > 0}
+              aria-describedby={task.status !== "done" && taskCompletionIssues.length ? "task-completion-hint" : undefined}
               onClick={() => updateState((draft) => {
                 const project = draft.project!;
                 const currentTask = project.gates[activeGate].tasks.find((item) => item.id === task.id)!;
@@ -637,7 +656,7 @@ function ProjectWorkspace({
             </button>
           </div>
           {task.status !== "done" && taskCompletionIssues.length ? (
-            <p className="completion-hint">完成前：{taskCompletionIssues.join("；")}。</p>
+            <p id="task-completion-hint" className="completion-hint" role="status">完成前：{taskCompletionIssues.join("；")}。</p>
           ) : null}
 
           <details className="gate-summary" open={allTasksDone || gate.results.length > 0}>
@@ -778,7 +797,12 @@ function TuningLog({
       <section className="issue-list">
         {state.tuningIssues.length ? state.tuningIssues.map((issue) => (
           <article className={issue.resolved ? "resolved" : ""} key={issue.id}>
-            <button className="issue-check" onClick={() => updateState((draft) => { const item = draft.tuningIssues.find((entry) => entry.id === issue.id)!; item.resolved = !item.resolved; })}>{issue.resolved ? <Check size={15} /> : null}</button>
+            <button
+              className="issue-check"
+              aria-label={issue.resolved ? `重新打开问题：${issue.problem}` : `标记已解决：${issue.problem}`}
+              aria-pressed={issue.resolved}
+              onClick={() => updateState((draft) => { const item = draft.tuningIssues.find((entry) => entry.id === issue.id)!; item.resolved = !item.resolved; })}
+            >{issue.resolved ? <Check size={15} /> : null}</button>
             <div><div className="issue-meta"><span className={`impact ${issue.impact}`}>{issue.impact}</span><span>{issue.location}</span><time>{formatDate(issue.createdAt)}</time></div><h3>{issue.problem}</h3>
             <div className="issue-details"><p><strong>绕过：</strong>{issue.workaround || "无"}</p><p><strong>期望：</strong>{issue.expected || "待补充"}</p></div></div>
           </article>
@@ -815,6 +839,7 @@ function CoachPanel({
   const [adopted, setAdopted] = useState(false);
   const [feedbackNote, setFeedbackNote] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
 
   const run = async (selectedMode: CoachMode) => {
     setMode(selectedMode);
@@ -860,20 +885,20 @@ function CoachPanel({
 
   const ActiveIcon = modeConfig[mode].icon;
   return (
-    <div className="coach-overlay" role="dialog" aria-modal="true" aria-label="AI 陪练">
+    <div className="coach-overlay">
       <button className="coach-scrim" onClick={onClose} aria-label="关闭陪练" />
-      <aside className="coach-panel">
-        <header><div><span className="eyebrow">CONTEXTUAL COACH</span><h2>当前任务陪练</h2></div><button onClick={onClose} aria-label="关闭"><X size={20} /></button></header>
+      <aside ref={dialogRef} className="coach-panel" role="dialog" aria-modal="true" aria-labelledby="coach-title" tabIndex={-1}>
+        <header><div><span className="eyebrow">CONTEXTUAL COACH</span><h2 id="coach-title">当前任务陪练</h2></div><button onClick={onClose} aria-label="关闭 AI 陪练"><X size={20} /></button></header>
         <div className="context-scope"><span>本次上下文</span><strong>{context.project} / {context.stage}</strong><p>仅包含当前任务、最新成果、决策依据、AI 贡献与对应 Rubric。</p></div>
         <div className="coach-modes">
           {(Object.keys(modeConfig) as CoachMode[]).map((key) => {
             const Icon = modeConfig[key].icon;
-            return <button className={mode === key ? "active" : ""} onClick={() => void run(key)} key={key}><Icon size={18} /><span><strong>{modeConfig[key].label}</strong><small>{modeConfig[key].hint}</small></span></button>;
+            return <button aria-pressed={mode === key} className={mode === key ? "active" : ""} onClick={() => void run(key)} key={key}><Icon size={18} /><span><strong>{modeConfig[key].label}</strong><small>{modeConfig[key].hint}</small></span></button>;
           })}
         </div>
         <div className="coach-conversation">
           {!response && !loading ? <div className="coach-empty"><Sparkles size={28} /><p>选择上方一个固定入口。AI 不会自动修改你的成果。</p></div> : null}
-          {loading ? <div className="thinking"><i /><i /><i /><span>正在检查最小上下文…</span></div> : null}
+          {loading ? <div className="thinking" role="status" aria-live="polite"><i /><i /><i /><span>正在检查最小上下文…</span></div> : null}
           {response && !loading ? (
             <article>
               <div className="assistant-label"><ActiveIcon size={15} /> {modeConfig[mode].label}<span>{response.source === "model" ? "模型回复" : "静态降级"}</span></div>
@@ -1004,6 +1029,11 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view]);
+  useEffect(() => {
+    if (!storageNotice) return;
+    const timer = window.setTimeout(() => setStorageNotice(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [storageNotice]);
 
   const updateState = (recipe: (draft: AppState) => void) => {
     setState((current) => {
@@ -1019,9 +1049,14 @@ export default function App() {
 
   const openCoach = (stage: string, task: string, submission: Submission, rubric: string[], gateId?: GateId, taskId?: string) =>
     setCoachContext({ stage, task, submission, rubric, project: state.project?.title ?? "用户访谈洞察整理器", gateId, taskId });
+  const navigateTo = (nextView: ViewId) => {
+    setView(nextView);
+    setMobileNav(false);
+    window.requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+  };
 
   const page = {
-    home: <Dashboard state={state} onNavigate={setView} updateState={updateState} />,
+    home: <Dashboard state={state} onNavigate={navigateTo} updateState={updateState} />,
     warmup: <Warmup state={state} updateState={updateState} openCoach={openCoach} />,
     project: <ProjectWorkspace state={state} updateState={updateState} openCoach={openCoach} />,
     evidence: <EvidenceCenterV04 state={state} updateState={updateState} />,
@@ -1032,39 +1067,50 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
+      <a className="skip-link" href="#main-content" onClick={() => {
+        window.requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+      }}>跳到主要内容</a>
+      <aside id="primary-navigation" className={`sidebar ${mobileNav ? "open" : ""}`} aria-label="项目导航">
         <div className="brand-lockup"><div className="brand-mark"><Mountain size={20} /></div><strong>STACK TRAIL</strong></div>
         <div className="expedition-label">SELF-TEST<br /><span>EXPEDITION 01</span></div>
-        <nav>
+        <nav aria-label="主要导航">
           {navigation.map((item) => {
             const Icon = item.icon;
-            return <button className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMobileNav(false); }} key={item.id}><Icon size={18} /><span>{item.label}</span>{view === item.id ? <ChevronRight size={15} /> : null}</button>;
+            return <button aria-current={view === item.id ? "page" : undefined} className={view === item.id ? "active" : ""} onClick={() => navigateTo(item.id)} key={item.id}><Icon size={18} /><span>{item.label}</span>{view === item.id ? <ChevronRight size={15} /> : null}</button>;
           })}
         </nav>
         <div className="sidebar-bottom">
           <div className="mini-progress"><div><span>首轮闭环</span><strong>{getProgress(state)}%</strong></div><i><b style={{ width: `${getProgress(state)}%` }} /></i></div>
-          <button onClick={() => setBackupOpen(true)}><Database size={16} /> 备份与恢复</button>
+          <button aria-haspopup="dialog" onClick={() => setBackupOpen(true)}><Database size={16} /> 备份与恢复</button>
         </div>
       </aside>
       <div className="main-column">
         <header className="topbar">
-          <button className="mobile-menu" onClick={() => setMobileNav((value) => !value)} aria-label="打开菜单"><Menu size={20} /></button>
-          <span className={storageError ? "storage-failed" : storageNotice ? "storage-recovered" : ""}>
+          <button
+            className="mobile-menu"
+            onClick={() => setMobileNav((value) => !value)}
+            aria-label={mobileNav ? "关闭菜单" : "打开菜单"}
+            aria-expanded={mobileNav}
+            aria-controls="primary-navigation"
+          ><Menu size={20} /></button>
+          <span role="status" aria-live="polite" className={storageError ? "storage-failed" : storageNotice ? "storage-recovered" : ""}>
             <i /> {storageError || storageNotice || "本地数据已保存"}
           </span>
-          <div><button onClick={() => setView("tuning")}><Plus size={15} /> 记录调优问题</button><div className="avatar">{state.profile.name.slice(0, 1).toUpperCase()}</div></div>
+          <div><button onClick={() => navigateTo("tuning")}><Plus size={15} /> 记录调优问题</button><div className="avatar" aria-hidden="true">{state.profile.name.slice(0, 1).toUpperCase()}</div></div>
         </header>
-        <main>{page}</main>
+        <main id="main-content" tabIndex={-1}><Suspense fallback={<PageLoading />}>{page}</Suspense></main>
       </div>
       {backupOpen ? (
-        <BackupCenter
-          state={state}
-          onClose={() => setBackupOpen(false)}
-          onReplace={(next, notice) => {
-            setState(next);
-            setStorageNotice(notice);
-          }}
-        />
+        <Suspense fallback={<div className="modal-loading" role="status">正在打开数据安全中心…</div>}>
+          <BackupCenter
+            state={state}
+            onClose={() => setBackupOpen(false)}
+            onReplace={(next, notice) => {
+              setState(next);
+              setStorageNotice(notice);
+            }}
+          />
+        </Suspense>
       ) : null}
       {coachContext ? (
         <CoachPanel

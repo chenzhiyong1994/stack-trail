@@ -23,6 +23,7 @@ import {
   type RecoverySnapshot,
 } from "../../storage";
 import { formatDate } from "../../components/shared";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
 
 export function BackupCenter({
   state,
@@ -40,6 +41,7 @@ export function BackupCenter({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const current = summarizeState(state);
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
 
   const refreshSnapshots = () => setSnapshots(listRecoverySnapshots());
   const createCheckpoint = () => {
@@ -96,9 +98,17 @@ export function BackupCenter({
     <div className="backup-overlay" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="backup-panel" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+      <section
+        ref={dialogRef}
+        className="backup-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="backup-title"
+        aria-describedby="backup-description"
+        tabIndex={-1}
+      >
         <header className="backup-header">
-          <div><span className="eyebrow">DATA SAFETY</span><h2 id="backup-title">备份、预检与恢复</h2><p>每次替换数据前先留退路；导入文件先看摘要，不用赌一次覆盖。</p></div>
+          <div><span className="eyebrow">DATA SAFETY</span><h2 id="backup-title">备份、预检与恢复</h2><p id="backup-description">每次替换数据前先留退路；导入文件先看摘要，不用赌一次覆盖。</p></div>
           <button aria-label="关闭数据安全中心" onClick={onClose}><X size={20} /></button>
         </header>
 

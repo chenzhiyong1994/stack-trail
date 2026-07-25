@@ -125,11 +125,11 @@ export function EvidenceCenter({
         <div><strong>{versions.length}</strong><span>成果版本</span></div>
         <div><strong>{project.activity.length}</strong><span>项目活动 · {state.coachLogs.filter((log) => log.adopted).length} 条 AI 采纳</span></div>
       </div>
-      <div className="asset-tabs">
-        <button className={tab === "evidence" ? "active" : ""} onClick={() => setTab("evidence")}><Database size={16} /> 证据库</button>
-        <button className={tab === "decision" ? "active" : ""} onClick={() => setTab("decision")}><Compass size={16} /> 决策日志</button>
-        <button className={tab === "version" ? "active" : ""} onClick={() => setTab("version")}><GitCommit size={16} /> 版本时间线</button>
-        <button className={tab === "activity" ? "active" : ""} onClick={() => setTab("activity")}><History size={16} /> 项目活动</button>
+      <div className="asset-tabs" role="group" aria-label="项目记忆视图">
+        <button aria-pressed={tab === "evidence"} className={tab === "evidence" ? "active" : ""} onClick={() => setTab("evidence")}><Database size={16} /> 证据库</button>
+        <button aria-pressed={tab === "decision"} className={tab === "decision" ? "active" : ""} onClick={() => setTab("decision")}><Compass size={16} /> 决策日志</button>
+        <button aria-pressed={tab === "version"} className={tab === "version" ? "active" : ""} onClick={() => setTab("version")}><GitCommit size={16} /> 版本时间线</button>
+        <button aria-pressed={tab === "activity"} className={tab === "activity" ? "active" : ""} onClick={() => setTab("activity")}><History size={16} /> 项目活动</button>
       </div>
 
       {tab === "evidence" ? (

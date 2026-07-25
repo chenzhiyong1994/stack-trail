@@ -555,6 +555,20 @@ export function downloadBackup(state: AppState): void {
   URL.revokeObjectURL(url);
 }
 
+export function downloadEmergencyBackup(): void {
+  const raw = localStorage.getItem(STORAGE_KEY)
+    ?? localStorage.getItem(TEMP_STORAGE_KEY)
+    ?? localStorage.getItem(CORRUPT_STORAGE_KEY)
+    ?? "{}";
+  const blob = new Blob([raw], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `stack-trail-emergency-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function parseBackup(file: File): Promise<AppState> {
   return (await previewBackup(file)).state;
 }

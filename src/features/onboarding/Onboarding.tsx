@@ -59,7 +59,7 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
             <h2>这一次，你想完成什么？</h2>
             <label>
               我该怎么称呼你？
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="你的名字" autoFocus />
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="你的名字" autoFocus required />
             </label>
             <label>
               当前经验
@@ -103,13 +103,14 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
               {abilityDimensions.map((dimension) => (
                 <div className="diagnosis-row" key={dimension}>
                   <span>{dimension}</span>
-                  <div className="level-picker">
+                  <div className="level-picker" role="group" aria-label={`${dimension}自评等级`}>
                     {[0, 1, 2, 3, 4].map((level) => (
                       <button
                         className={scores[dimension] === level ? "selected" : ""}
                         onClick={() => setScores((current) => ({ ...current, [dimension]: level }))}
                         key={level}
                         aria-label={`${dimension} L${level}`}
+                        aria-pressed={scores[dimension] === level}
                       >
                         L{level}
                       </button>
@@ -135,7 +136,7 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
               <div><Save size={18} /><span><strong>共同留下：</strong>成果、依据、AI 贡献和修改记录。</span></div>
             </div>
             <label className="check-line">
-              <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+                <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} required />
               <span>我理解“通过”只表示当前证据达到最低标准，不代表专家认证。</span>
             </label>
             <div className="button-row">

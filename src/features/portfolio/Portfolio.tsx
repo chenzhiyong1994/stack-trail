@@ -72,9 +72,9 @@ export function Portfolio({
       <SectionTitle eyebrow="JOB-READY CASE" title="同一份项目，讲清三种故事" description="速览证明判断，完整案例证明全链路，复盘证明你能从结果继续迭代。所有结论都保留验证状态。" />
 
       <section className="case-toolbar">
-        <div className="case-modes">
+        <div className="case-modes" role="group" aria-label="案例叙事模式">
           {(Object.keys(modeLabels) as PortfolioMode[]).map((key) => (
-            <button className={mode === key ? "active" : ""} onClick={() => setMode(key)} key={key}>
+            <button aria-pressed={mode === key} className={mode === key ? "active" : ""} onClick={() => setMode(key)} key={key}>
               <strong>{modeLabels[key].label}</strong><span>{modeLabels[key].hint}</span>
             </button>
           ))}
@@ -83,7 +83,7 @@ export function Portfolio({
           <div><span>案例完整度</span><strong>{readiness.percent}%</strong></div>
           <i><b style={{ width: `${readiness.percent}%` }} /></i>
         </div>
-        <button className="secondary" onClick={() => setEditorOpen((value) => !value)}>{editorOpen ? "收起案例校准" : "打开案例校准"}</button>
+        <button className="secondary" aria-expanded={editorOpen} onClick={() => setEditorOpen((value) => !value)}>{editorOpen ? "收起案例校准" : "打开案例校准"}</button>
         <button className="primary" onClick={exportMarkdown}><Download size={16} /> 导出{modeLabels[mode].label}</button>
       </section>
 
