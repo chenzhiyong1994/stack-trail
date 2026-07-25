@@ -409,6 +409,10 @@ describe("Stack Trail domain", () => {
       detail: "保留活动类型",
       createdAt: "2026-07-26T00:00:00.000Z",
     });
+    state.project.gates.release.status = "pass";
+    state.project.gates.release.passedAt = "2026-07-26T00:00:00.000Z";
+    state.project.status = "completed";
+    state.project.published = true;
 
     const migrated = migrateState(JSON.parse(JSON.stringify(state)));
     expect(migrated.project?.evidence.map((item) => item.id)).toEqual(
@@ -426,5 +430,7 @@ describe("Stack Trail domain", () => {
       outcome: "",
     });
     expect(migrated.project?.activity[0].type).toBe("outcome");
+    expect(migrated.project).toMatchObject({ status: "active", published: false });
+    expect(migrated.project?.gates.release.status).toBe("revise");
   });
 });

@@ -6,6 +6,7 @@ import {
   gateOrder,
   getLocalDateInputValue,
   getTaskCompletion,
+  invalidateGateAndDownstream,
   type AppState,
   type GateId,
   type MainProject,
@@ -457,10 +458,23 @@ function normalizeProject(value: unknown): MainProject | null {
       }))
     : [];
 
+  let repairedFromGate: GateId | null = null;
+  let portfolioReferencesChanged = false;
+  const flagGateRepair = (gateId: GateId) => {
+    if (repairedFromGate === null || gateOrder.indexOf(gateId) < gateOrder.indexOf(repairedFromGate)) {
+      repairedFromGate = gateId;
+    }
+  };
+  const rawOutcomeMetricCount = Array.isArray(value.outcomeMetrics)
+    ? value.outcomeMetrics.filter(isRecord).length
+    : 0;
+  if (project.outcomeMetrics.length < rawOutcomeMetricCount) flagGateRepair("release");
+
   project.evidence.forEach((evidence) => {
     const gate = project.gates[evidence.linkedGateId];
     if (!gate.tasks.some((task) => task.id === evidence.linkedTaskId)) {
       evidence.linkedTaskId = gate.tasks[0].id;
+      flagGateRepair(evidence.linkedGateId);
     }
   });
   const evidenceIds = new Set(project.evidence.map((evidence) => evidence.id));
@@ -523,6 +537,8 @@ function normalizeProject(value: unknown): MainProject | null {
     });
   });
   project.iterationCycles.forEach((cycle) => {
+    const baselineCount = cycle.baselineSessionIds.length;
+    const followupCount = cycle.followupSessionIds.length;
     cycle.baselineSessionIds = cycle.baselineSessionIds.filter((id) =>
       project.validationSessions.some((session) => session.id === id && session.phase === "baseline"),
     );
@@ -535,38 +551,94 @@ function normalizeProject(value: unknown): MainProject | null {
       session.iterationCycleId = cycle.id;
     });
     if (
+      cycle.baselineSessionIds.length !== baselineCount ||
+      cycle.followupSessionIds.length !== followupCount
+    ) {
+      flagGateRepair("release");
+    }
+    let decision = project.decisions.find((item) => item.id === cycle.decisionId);
+    if (!decision && cycle.decisionId) {
+      const now = cycle.createdAt || new Date().toISOString();
+      decision = {
+        id: cycle.decisionId,
+        gateId: "release",
+        taskId: "release-iterate",
+        question: `如何继续“${cycle.title}”这轮实质迭代？`,
+        options: "补充证据后继续 / 调整改动 / 停止本轮",
+        choice: "待判断",
+        rationale: "原迭代轮次仍在，但关联决策记录缺失；请重新确认改动依据和验证条件。",
+        evidenceIds: cycle.baselineSessionIds
+          .map((id) => project.validationSessions.find((session) => session.id === id)?.evidenceId)
+          .filter((id): id is string => Boolean(id)),
+        status: "draft",
+        outcome: "",
+        createdAt: now,
+      };
+      project.decisions.push(decision);
+      flagGateRepair("release");
+    }
+    if (
       cycle.status === "concluded" &&
       (cycle.baselineSessionIds.length < 3 ||
         cycle.followupSessionIds.length < 3 ||
-        !evidenceIds.has(cycle.conclusionEvidenceId))
+        !evidenceIds.has(cycle.conclusionEvidenceId) ||
+        !decision ||
+        decision.status !== "active")
     ) {
       cycle.status = "retesting";
       cycle.result = "pending";
       cycle.reflection = "";
       cycle.conclusionEvidenceId = "";
-      const decision = project.decisions.find((item) => item.id === cycle.decisionId);
       if (decision) decision.outcome = "";
+      flagGateRepair("release");
     }
   });
   project.decisions.forEach((decision) => {
+    const evidenceCount = decision.evidenceIds.length;
     decision.evidenceIds = decision.evidenceIds.filter((id) => evidenceIds.has(id));
     const gate = project.gates[decision.gateId];
-    if (!gate.tasks.some((task) => task.id === decision.taskId)) decision.taskId = gate.tasks[0].id;
-    if (decision.status === "active" && !decision.evidenceIds.length) decision.status = "draft";
+    if (!gate.tasks.some((task) => task.id === decision.taskId)) {
+      decision.taskId = gate.tasks[0].id;
+      flagGateRepair(decision.gateId);
+    }
+    if (decision.evidenceIds.length !== evidenceCount) flagGateRepair(decision.gateId);
+    if (decision.status === "active" && !decision.evidenceIds.length) {
+      decision.status = "draft";
+      decision.outcome = "";
+      project.iterationCycles
+        .filter((cycle) => cycle.decisionId === decision.id && cycle.status === "concluded")
+        .forEach((cycle) => {
+          cycle.status = "retesting";
+          cycle.result = "pending";
+          cycle.reflection = "";
+          cycle.conclusionEvidenceId = "";
+        });
+      flagGateRepair(decision.gateId);
+    }
   });
   const decisionIds = new Set(project.decisions.map((decision) => decision.id));
   const taskIds = new Set(gateOrder.flatMap((gateId) => project.gates[gateId].tasks.map((task) => task.id)));
   project.weeklyReviews.forEach((review) => {
+    const referenceCount = review.taskIds.length + review.evidenceIds.length + review.decisionIds.length;
     review.taskIds = review.taskIds.filter((id) => taskIds.has(id));
     review.evidenceIds = review.evidenceIds.filter((id) => evidenceIds.has(id));
     review.decisionIds = review.decisionIds.filter((id) => decisionIds.has(id));
+    if (review.taskIds.length + review.evidenceIds.length + review.decisionIds.length !== referenceCount) {
+      portfolioReferencesChanged = true;
+    }
   });
   gateOrder.forEach((gateId) => {
     project.gates[gateId].checkHistory.forEach((check) => {
+      const referenceCount = check.linkedEvidenceIds.length + check.completedTaskIds.length;
       check.linkedEvidenceIds = check.linkedEvidenceIds.filter((id) => evidenceIds.has(id));
       check.completedTaskIds = check.completedTaskIds.filter((id) => taskIds.has(id));
+      if (check.linkedEvidenceIds.length + check.completedTaskIds.length !== referenceCount) {
+        flagGateRepair(gateId);
+      }
     });
   });
+  if (repairedFromGate) invalidateGateAndDownstream(project, repairedFromGate);
+  else if (portfolioReferencesChanged) project.published = false;
   return project;
 }
 
@@ -685,6 +757,52 @@ function tryMigrateSerialized(data: string | null): AppState | null {
   }
 }
 
+function describeReferenceRepairs(raw: unknown, state: AppState): string[] {
+  const rawProject = isRecord(raw) && isRecord(raw.project) ? raw.project : null;
+  if (!rawProject || !state.project) return [];
+  const warnings: string[] = [];
+  const rawEvidenceIds = new Set(
+    Array.isArray(rawProject.evidence)
+      ? rawProject.evidence
+          .filter(isRecord)
+          .map((evidence) => asString(evidence.id))
+          .filter(Boolean)
+      : [],
+  );
+  const recoveredEvidenceIds = new Set([
+    ...state.project.validationSessions.map((session) => session.evidenceId),
+    ...state.project.outcomeMetrics.flatMap((metric) =>
+      metric.measurements.map((measurement) => measurement.evidenceId),
+    ),
+  ].filter((id) => id && !rawEvidenceIds.has(id)));
+  if (recoveredEvidenceIds.size) {
+    warnings.push(`已从测试或测量记录恢复 ${recoveredEvidenceIds.size} 条缺失证据`);
+  }
+  const rawConcludedCycles = Array.isArray(rawProject.iterationCycles)
+    ? rawProject.iterationCycles.filter((cycle) => isRecord(cycle) && cycle.status === "concluded").length
+    : 0;
+  const concludedCycles = state.project.iterationCycles.filter((cycle) => cycle.status === "concluded").length;
+  if (concludedCycles < rawConcludedCycles) {
+    warnings.push(`${rawConcludedCycles - concludedCycles} 个复测结论引用不完整，已回到复测中`);
+  }
+  const rawMetricCount = Array.isArray(rawProject.outcomeMetrics) ? rawProject.outcomeMetrics.length : 0;
+  if (state.project.outcomeMetrics.length < rawMetricCount) {
+    warnings.push(`${rawMetricCount - state.project.outcomeMetrics.length} 个缺少基线的结果指标未导入`);
+  }
+  const rawGates = isRecord(rawProject.gates) ? rawProject.gates : {};
+  const rawPassedGates = gateOrder.filter((gateId) =>
+    isRecord(rawGates[gateId]) && rawGates[gateId].status === "pass",
+  ).length;
+  const passedGates = gateOrder.filter((gateId) => state.project!.gates[gateId].status === "pass").length;
+  if (passedGates < rawPassedGates) {
+    warnings.push(`${rawPassedGates - passedGates} 个原通过关卡因引用修复已回到复查`);
+  }
+  if (rawProject.published === true && !state.project.published) {
+    warnings.push("原案例就绪标记已撤回，需完成受影响关卡复查");
+  }
+  return warnings;
+}
+
 export function listRecoverySnapshots(): RecoverySnapshot[] {
   return readRecoverySnapshots().map((snapshot) => ({ ...snapshot, data: "" }));
 }
@@ -734,7 +852,13 @@ export function loadStateWithReport(): LoadStateResult {
   }
   const current = tryMigrateSerialized(currentRaw);
   if (current) {
-    return { state: current, source: "current", notice: "", recoveryCount: snapshots.length };
+    const repairWarnings = describeReferenceRepairs(JSON.parse(currentRaw!), current);
+    return {
+      state: current,
+      source: "current",
+      notice: repairWarnings.length ? `已自动修复本地数据：${repairWarnings.join("；")}。` : "",
+      recoveryCount: snapshots.length,
+    };
   }
   if (currentRaw) {
     try {
@@ -901,37 +1025,7 @@ export async function previewBackup(file: File): Promise<BackupPreview> {
     state.project.status = "active";
     state.project.published = false;
   }
-  const rawProject = isRecord(raw) && isRecord(raw.project) ? raw.project : null;
-  if (rawProject && state.project) {
-    const rawEvidenceIds = new Set(
-      Array.isArray(rawProject.evidence)
-        ? rawProject.evidence
-            .filter(isRecord)
-            .map((evidence) => asString(evidence.id))
-            .filter(Boolean)
-        : [],
-    );
-    const recoveredEvidenceIds = new Set([
-      ...state.project.validationSessions.map((session) => session.evidenceId),
-      ...state.project.outcomeMetrics.flatMap((metric) =>
-        metric.measurements.map((measurement) => measurement.evidenceId),
-      ),
-    ].filter((id) => id && !rawEvidenceIds.has(id)));
-    if (recoveredEvidenceIds.size) {
-      warnings.push(`已从测试或测量记录恢复 ${recoveredEvidenceIds.size} 条缺失证据`);
-    }
-    const rawConcludedCycles = Array.isArray(rawProject.iterationCycles)
-      ? rawProject.iterationCycles.filter((cycle) => isRecord(cycle) && cycle.status === "concluded").length
-      : 0;
-    const concludedCycles = state.project.iterationCycles.filter((cycle) => cycle.status === "concluded").length;
-    if (concludedCycles < rawConcludedCycles) {
-      warnings.push(`${rawConcludedCycles - concludedCycles} 个复测结论引用不完整，已回到复测中`);
-    }
-    const rawMetricCount = Array.isArray(rawProject.outcomeMetrics) ? rawProject.outcomeMetrics.length : 0;
-    if (state.project.outcomeMetrics.length < rawMetricCount) {
-      warnings.push(`${rawMetricCount - state.project.outcomeMetrics.length} 个缺少基线的结果指标未导入`);
-    }
-  }
+  warnings.push(...describeReferenceRepairs(raw, state));
   return {
     state,
     summary: summarizeState(state),

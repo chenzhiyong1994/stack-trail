@@ -1,7 +1,7 @@
 {
   "name": "stack-trail",
   "private": true,
-  "version": "0.10.1",
+  "version": "0.10.2",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite\" \"tsx watch server/index.ts\"",
@@ -27,6 +27,7 @@
     "@vitejs/plugin-react": "^4.5.2",
     "axe-core": "^4.12.1",
     "concurrently": "^9.1.2",
+    "fast-check": "^4.9.0",
     "jsdom": "^29.1.1",
     "terser": "^5.49.0",
     "tsx": "^4.19.4",

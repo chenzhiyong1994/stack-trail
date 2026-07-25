@@ -240,6 +240,7 @@ describe("complete single-user journey", () => {
     expect(buildPortfolioMarkdown(state, "brief")).toContain("3 分钟项目速览");
     expect(buildPortfolioMarkdown(state, "full")).toContain("## 10 反思、限制与下一步");
     expect(buildPortfolioMarkdown(state, "retro")).toContain("商业化机会（条件式假设）");
+    expect(buildPortfolioMarkdown(state, "defense")).toContain("用户产品如何形成业务闭环");
     expect(buildAbilityEvidence(state).filter((profile) => profile.status === "supported").length).toBeGreaterThanOrEqual(5);
 
     const restored = migrateState(JSON.parse(JSON.stringify(state)));

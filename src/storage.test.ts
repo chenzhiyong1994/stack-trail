@@ -237,6 +237,10 @@ describe("local data safety", () => {
       name: "缺基线指标",
       measurements: [],
     }];
+    const gates = project.gates as Record<string, Record<string, unknown>>;
+    gates.release.status = "pass";
+    project.status = "completed";
+    project.published = true;
     const text = JSON.stringify(raw);
     const file = { name: "repair.json", size: text.length, text: async () => text } as File;
 
@@ -246,7 +250,44 @@ describe("local data safety", () => {
     expect(preview.warnings).toEqual(expect.arrayContaining([
       expect.stringContaining("恢复 1 条缺失证据"),
       expect.stringContaining("1 个缺少基线的结果指标"),
+      expect.stringContaining("1 个原通过关卡"),
+      expect.stringContaining("案例就绪标记已撤回"),
     ]));
+  });
+
+  it("discloses automatic gate rollback when current references are repaired", () => {
+    const source = createInitialState();
+    source.project = createProject({
+      title: "本地修复披露",
+      summary: "当前数据修复后不能继续显示旧的通过状态",
+      plan: defaultProjectPlan(),
+    });
+    source.project.decisions.push({
+      id: "broken-decision",
+      gateId: "release",
+      taskId: "release-iterate",
+      question: "是否继续扩大验证？",
+      options: "继续 / 停止",
+      choice: "继续",
+      rationale: "旧依据已经不存在",
+      evidenceIds: ["missing-evidence"],
+      status: "active",
+      outcome: "旧结论",
+      createdAt: "2026-07-26T00:00:00.000Z",
+    });
+    source.project.gates.release.status = "pass";
+    source.project.gates.release.passedAt = "2026-07-26T00:00:00.000Z";
+    source.project.status = "completed";
+    source.project.published = true;
+    localStorage.setItem("stack-trail:v7", JSON.stringify(source));
+
+    const loaded = loadStateWithReport();
+    expect(loaded.source).toBe("current");
+    expect(loaded.state.project).toMatchObject({ status: "active", published: false });
+    expect(loaded.state.project?.gates.release.status).toBe("revise");
+    expect(loaded.state.project?.decisions[0]).toMatchObject({ status: "draft", outcome: "" });
+    expect(loaded.notice).toContain("1 个原通过关卡");
+    expect(loaded.notice).toContain("案例就绪标记已撤回");
   });
 
   it("rejects invalid JSON without changing the current store", async () => {
