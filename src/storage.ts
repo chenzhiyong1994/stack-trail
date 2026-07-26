@@ -15,10 +15,11 @@ import {
 } from "./domain";
 import { downloadTextFile } from "./download";
 
-const STORAGE_KEY = "stack-trail:v7";
-const TEMP_STORAGE_KEY = "stack-trail:v7:pending";
+const STORAGE_KEY = "stack-trail:v8";
+const TEMP_STORAGE_KEY = "stack-trail:v8:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V7_STORAGE_KEY = "stack-trail:v7";
 const V6_STORAGE_KEY = "stack-trail:v6";
 const V5_STORAGE_KEY = "stack-trail:v5";
 const V4_STORAGE_KEY = "stack-trail:v4";
@@ -100,6 +101,9 @@ function checkpointSignature(state: AppState): string {
   return JSON.stringify({
     profile: Boolean(state.profile),
     warmup: state.warmup.filter((day) => day.completed).length,
+    weeklyMissions: state.project?.weeklyMissions.length ?? 0,
+    workSessions: state.project?.workSessions.length ?? 0,
+    activeSession: state.project?.workSessions.some((session) => session.status === "active") ?? false,
     ...summary,
   });
 }
@@ -124,7 +128,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
                 : "automatic"
         ) as RecoverySnapshot["kind"],
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 7))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 8))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -420,6 +424,44 @@ function normalizeProject(value: unknown): MainProject | null {
         createdAt: asString(item.createdAt, new Date().toISOString()),
       }))
     : [];
+  project.weeklyMissions = Array.isArray(value.weeklyMissions)
+    ? value.weeklyMissions.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        week: Math.max(1, Math.round(asNumber(item.week, 1))),
+        outcome: asString(item.outcome),
+        priorityTaskIds: Array.isArray(item.priorityTaskIds)
+          ? item.priorityTaskIds.filter((id): id is string => typeof id === "string").slice(0, 3)
+          : [],
+        evidenceTarget: asString(item.evidenceTarget),
+        risk: asString(item.risk),
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+      }))
+    : [];
+  project.workSessions = Array.isArray(value.workSessions)
+    ? value.workSessions.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        week: Math.max(1, Math.round(asNumber(item.week, 1))),
+        gateId: gateOrder.includes(item.gateId as GateId) ? (item.gateId as GateId) : "topic",
+        taskId: asString(item.taskId),
+        goal: asString(item.goal),
+        doneDefinition: asString(item.doneDefinition),
+        plannedMinutes: Math.min(180, Math.max(15, Math.round(asNumber(item.plannedMinutes, 45)))),
+        actualMinutes: Math.max(0, Math.round(asNumber(item.actualMinutes))),
+        outcome: asString(item.outcome),
+        blocker: asString(item.blocker),
+        nextAction: asString(item.nextAction),
+        status: item.status === "completed" || item.status === "abandoned" ? item.status : "active",
+        evidenceIds: Array.isArray(item.evidenceIds)
+          ? item.evidenceIds.filter((id): id is string => typeof id === "string")
+          : [],
+        decisionIds: Array.isArray(item.decisionIds)
+          ? item.decisionIds.filter((id): id is string => typeof id === "string")
+          : [],
+        startedAt: asString(item.startedAt, new Date().toISOString()),
+        endedAt: typeof item.endedAt === "string" ? item.endedAt : undefined,
+      }))
+    : [];
   project.weeklyReviews = Array.isArray(value.weeklyReviews)
     ? value.weeklyReviews.filter(isRecord).map((item) => ({
         id: asString(item.id, crypto.randomUUID()),
@@ -448,7 +490,8 @@ function normalizeProject(value: unknown): MainProject | null {
           item.type === "gate" ||
           item.type === "coach" ||
           item.type === "iteration" ||
-          item.type === "outcome"
+          item.type === "outcome" ||
+          item.type === "session"
             ? item.type
             : "task",
         label: asString(item.label),
@@ -619,6 +662,31 @@ function normalizeProject(value: unknown): MainProject | null {
   });
   const decisionIds = new Set(project.decisions.map((decision) => decision.id));
   const taskIds = new Set(gateOrder.flatMap((gateId) => project.gates[gateId].tasks.map((task) => task.id)));
+  project.weeklyMissions = project.weeklyMissions
+    .map((mission) => ({
+      ...mission,
+      week: Math.min(project.plan.durationWeeks, mission.week),
+      priorityTaskIds: [...new Set(mission.priorityTaskIds)].filter((id) => taskIds.has(id)).slice(0, 3),
+    }))
+    .filter((mission) => mission.outcome.trim() && mission.priorityTaskIds.length);
+  let activeSessionSeen = false;
+  project.workSessions.forEach((session) => {
+    const gate = project.gates[session.gateId];
+    if (!gate.tasks.some((task) => task.id === session.taskId)) {
+      session.taskId = gate.tasks[0].id;
+    }
+    session.week = Math.min(project.plan.durationWeeks, session.week);
+    session.evidenceIds = [...new Set(session.evidenceIds)].filter((id) => evidenceIds.has(id));
+    session.decisionIds = [...new Set(session.decisionIds)].filter((id) => decisionIds.has(id));
+    if (session.status === "active") {
+      if (activeSessionSeen) {
+        session.status = "abandoned";
+        session.blocker = session.blocker || "迁移时发现多个同时进行的会话，已保留最新会话";
+        session.endedAt = session.endedAt ?? session.startedAt;
+      }
+      activeSessionSeen = true;
+    }
+  });
   project.weeklyReviews.forEach((review) => {
     const referenceCount = review.taskIds.length + review.evidenceIds.length + review.decisionIds.length;
     review.taskIds = review.taskIds.filter((id) => taskIds.has(id));
@@ -739,6 +807,7 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 8 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 7 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 6 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 5 && Array.isArray(value.warmup)) return migrateV2(value);
@@ -746,7 +815,7 @@ export function migrateState(value: unknown): AppState {
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1、v2、v3、v4、v5、v6 或 v7 备份");
+  throw new Error("不是有效的 Stack Trail v1–v8 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -894,7 +963,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     let legacyRaw: string | null = null;
     try {

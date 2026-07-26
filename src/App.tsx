@@ -68,13 +68,14 @@ const EvidenceCenterV04 = lazy(() => import("./features/evidence/EvidenceCenter"
 const PortfolioV05 = lazy(() => import("./features/portfolio/Portfolio").then((module) => ({ default: module.Portfolio })));
 const AbilityMapV05 = lazy(() => import("./features/ability/AbilityMap").then((module) => ({ default: module.AbilityMap })));
 const BackupCenter = lazy(() => import("./features/backup/BackupCenter").then((module) => ({ default: module.BackupCenter })));
+const ExecutionCockpitV011 = lazy(() => import("./features/cockpit/ExecutionCockpit").then((module) => ({ default: module.ExecutionCockpit })));
 
 function PageLoading() {
   return <div className="page-loading" role="status" aria-live="polite"><i /><span>正在打开项目材料…</span></div>;
 }
 
 const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
-  { id: "home", label: "成长首页", icon: Home },
+  { id: "home", label: "实战驾驶舱", icon: Home },
   { id: "warmup", label: "热身路线", icon: Flag },
   { id: "project", label: "项目工作台", icon: ClipboardCheck },
   { id: "evidence", label: "成果与决策", icon: Database },
@@ -112,9 +113,6 @@ function Dashboard({
   const todayTasks = projectTasks.filter((task) => getTaskScheduleStatus(task) === "today");
   const blockedTasks = projectTasks.filter((task) => task.status !== "done" && task.blocker.trim());
   const currentLoad = state.project ? getWeeklyLoad(state.project, week) : null;
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [review, setReview] = useState({ accomplished: "", blocker: "", nextFocus: "" });
-
   return (
     <div className="page">
       <section className="dashboard-hero">
@@ -132,6 +130,12 @@ function Dashboard({
           <div><strong>{progress}%</strong><span>首轮闭环</span></div>
         </div>
       </section>
+
+      {state.project ? (
+        <Suspense fallback={<div className="page-loading" role="status"><i /><span>正在装载本周战役…</span></div>}>
+          <ExecutionCockpitV011 state={state} updateState={updateState} onNavigate={onNavigate} />
+        </Suspense>
+      ) : null}
 
       <section className="route-overview">
         <div className="section-heading">
@@ -206,74 +210,6 @@ function Dashboard({
         </article>
       </section>
 
-      {state.project ? (
-        <section className="weekly-review-card">
-          <div>
-            <span className="eyebrow">WEEKLY CHECK-IN / W{week}</span>
-            <h2>让项目保持连续，而不是靠记忆重启</h2>
-            <p>{state.project.weeklyReviews[0]?.week === week ? `本周已复盘：${state.project.weeklyReviews[0].nextFocus}` : "用三句话留下本周成果、阻碍和下一焦点。"}</p>
-          </div>
-          <button className="secondary" onClick={() => {
-            if (!reviewOpen) {
-              const existing = state.project?.weeklyReviews.find((item) => item.week === week);
-              setReview(existing
-                ? { accomplished: existing.accomplished, blocker: existing.blocker, nextFocus: existing.nextFocus }
-                : { accomplished: "", blocker: "", nextFocus: "" });
-            }
-            setReviewOpen((value) => !value);
-          }}><FileText size={16} /> {reviewOpen ? "收起" : state.project.weeklyReviews.some((item) => item.week === week) ? "编辑本周复盘" : "本周复盘"}</button>
-          {reviewOpen ? (
-            <div className="weekly-review-form">
-              <label>本周完成<textarea value={review.accomplished} onChange={(event) => setReview({ ...review, accomplished: event.target.value })} placeholder="完成了什么可验证结果？" /></label>
-              <label>当前阻碍<textarea value={review.blocker} onChange={(event) => setReview({ ...review, blocker: event.target.value })} placeholder="卡在哪里？需要什么信息？" /></label>
-              <label>下一焦点<textarea value={review.nextFocus} onChange={(event) => setReview({ ...review, nextFocus: event.target.value })} placeholder="下一次打开项目时先做什么？" /></label>
-              <button
-                className="primary"
-                disabled={!review.accomplished.trim() || !review.nextFocus.trim()}
-                onClick={() => {
-                  updateState((draft) => {
-                    const project = draft.project!;
-                    const now = new Date().toISOString();
-                    const taskIds = getTasksForWeek(project, week)
-                      .filter(({ task }) => task.status === "done")
-                      .map(({ task }) => task.id);
-                    const evidenceIds = project.evidence
-                      .filter((item) => taskIds.includes(item.linkedTaskId))
-                      .map((item) => item.id);
-                    const decisionIds = project.decisions
-                      .filter((item) => taskIds.includes(item.taskId))
-                      .map((item) => item.id);
-                    const existing = project.weeklyReviews.find((item) => item.week === week);
-                    if (existing) {
-                      Object.assign(existing, review, { taskIds, evidenceIds, decisionIds, updatedAt: now });
-                    } else {
-                      project.weeklyReviews.unshift({
-                        id: crypto.randomUUID(),
-                        week,
-                        ...review,
-                        taskIds,
-                        evidenceIds,
-                        decisionIds,
-                        createdAt: now,
-                        updatedAt: now,
-                      });
-                    }
-                    recordActivity(project, {
-                      type: "review",
-                      label: `完成第 ${week} 周复盘`,
-                      detail: `${taskIds.length} 个任务 · ${evidenceIds.length} 条证据 · ${decisionIds.length} 个决策`,
-                    });
-                  });
-                  setReview({ accomplished: "", blocker: "", nextFocus: "" });
-                  setReviewOpen(false);
-                }}
-              >
-                保存周复盘
-              </button>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
     </div>
   );
 }

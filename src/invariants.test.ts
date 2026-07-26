@@ -163,6 +163,34 @@ function createGraphState(): AppState {
     createdAt,
     updatedAt: createdAt,
   }];
+  project.weeklyMissions = [{
+    id: "mission-1",
+    week: 1,
+    outcome: "完成恢复入口改版并留下可回查证据",
+    priorityTaskIds: ["release-test", "release-iterate"],
+    evidenceTarget: "补齐改版前后行为证据",
+    risk: "不扩大到账号和多人场景",
+    createdAt,
+    updatedAt: createdAt,
+  }];
+  project.workSessions = [{
+    id: "work-session-1",
+    week: 1,
+    gateId: "release",
+    taskId: "release-iterate",
+    goal: "完成恢复入口改版",
+    doneDefinition: "形成改版成果、证据和下一动作",
+    plannedMinutes: 60,
+    actualMinutes: 55,
+    outcome: "完成恢复入口改版并进入复测。",
+    blocker: "",
+    nextAction: "补齐三场改版后测试",
+    status: "completed",
+    evidenceIds: ["iteration-conclusion-e"],
+    decisionIds: ["decision-1"],
+    startedAt: createdAt,
+    endedAt: createdAt,
+  }];
   project.gates.release.checkHistory = [{
     id: "check-1",
     status: "pass",
@@ -206,6 +234,16 @@ function expectReferenceIntegrity(state: AppState) {
     review.evidenceIds.forEach((id) => expect(allEvidenceIds.has(id)).toBe(true));
     review.decisionIds.forEach((id) => expect(allDecisionIds.has(id)).toBe(true));
   });
+  project.weeklyMissions.forEach((mission) => {
+    expect(mission.priorityTaskIds.length).toBeGreaterThan(0);
+    mission.priorityTaskIds.forEach((id) => expect(allTaskIds.has(id)).toBe(true));
+  });
+  project.workSessions.forEach((session) => {
+    expect(project.gates[session.gateId].tasks.some((task) => task.id === session.taskId)).toBe(true);
+    session.evidenceIds.forEach((id) => expect(allEvidenceIds.has(id)).toBe(true));
+    session.decisionIds.forEach((id) => expect(allDecisionIds.has(id)).toBe(true));
+  });
+  expect(project.workSessions.filter((session) => session.status === "active").length).toBeLessThanOrEqual(1);
   gateOrder.forEach((gateId) => {
     project.gates[gateId].checkHistory.forEach((check) => {
       check.completedTaskIds.forEach((id) => expect(allTaskIds.has(id)).toBe(true));
@@ -239,6 +277,8 @@ describe("cross-feature state invariants", () => {
         corruptEvidenceTasks: fc.subarray(evidenceIds),
         corruptDecisionTask: fc.boolean(),
         corruptReviewReferences: fc.boolean(),
+        corruptMissionReferences: fc.boolean(),
+        corruptWorkSessionReferences: fc.boolean(),
         corruptCheckReferences: fc.boolean(),
         dropOutcomeBaseline: fc.boolean(),
       }),
@@ -256,6 +296,14 @@ describe("cross-feature state invariants", () => {
           project.weeklyReviews[0].taskIds.push("missing-task");
           project.weeklyReviews[0].evidenceIds.push("missing-evidence");
           project.weeklyReviews[0].decisionIds.push("missing-decision");
+        }
+        if (damage.corruptMissionReferences) {
+          project.weeklyMissions[0].priorityTaskIds.push("missing-task");
+        }
+        if (damage.corruptWorkSessionReferences) {
+          project.workSessions[0].taskId = "missing-task";
+          project.workSessions[0].evidenceIds.push("missing-evidence");
+          project.workSessions[0].decisionIds.push("missing-decision");
         }
         if (damage.corruptCheckReferences) {
           project.gates.release.checkHistory[0].completedTaskIds.push("missing-task");

@@ -115,7 +115,7 @@ describe("local data safety", () => {
       plan: defaultProjectPlan(),
     });
     createRecoverySnapshot(state, "关卡前安全点");
-    localStorage.setItem("stack-trail:v7", "{broken-json");
+    localStorage.setItem("stack-trail:v8", "{broken-json");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("recovery");
@@ -129,17 +129,17 @@ describe("local data safety", () => {
     vi.stubGlobal("localStorage", storage);
     const state = createInitialState();
     addProfile(state);
-    storage.failedWrites.add("stack-trail:v7");
+    storage.failedWrites.add("stack-trail:v8");
 
     expect(() => saveState(state)).toThrow("Storage quota exceeded");
-    expect(storage.getItem("stack-trail:v7")).toBeNull();
-    expect(JSON.parse(storage.getItem("stack-trail:v7:pending")!).profile.name).toBe("恢复测试者");
+    expect(storage.getItem("stack-trail:v8")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v8:pending")!).profile.name).toBe("恢复测试者");
 
     storage.failedWrites.clear();
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("pending");
     expect(loaded.state.profile?.name).toBe("恢复测试者");
-    expect(storage.getItem("stack-trail:v7:pending")).toBeNull();
+    expect(storage.getItem("stack-trail:v8:pending")).toBeNull();
   });
 
   it("opens with in-memory recovered data when promotion remains blocked", () => {
@@ -147,20 +147,20 @@ describe("local data safety", () => {
     vi.stubGlobal("localStorage", storage);
     const state = createInitialState();
     addProfile(state);
-    storage.setItem("stack-trail:v7:pending", JSON.stringify(state));
-    storage.failedWrites.add("stack-trail:v7");
+    storage.setItem("stack-trail:v8:pending", JSON.stringify(state));
+    storage.failedWrites.add("stack-trail:v8");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("pending");
     expect(loaded.state.profile?.name).toBe("恢复测试者");
     expect(loaded.notice).toContain("内存中恢复");
     expect(loaded.notice).toContain("立即导出备份");
-    expect(storage.getItem("stack-trail:v7:pending")).not.toBeNull();
+    expect(storage.getItem("stack-trail:v8:pending")).not.toBeNull();
   });
 
   it("keeps the app usable when the browser denies storage reads", () => {
     const storage = new FaultStorage();
-    storage.failedReads.add("stack-trail:v7");
+    storage.failedReads.add("stack-trail:v8");
     vi.stubGlobal("localStorage", storage);
 
     const loaded = loadStateWithReport();
@@ -185,11 +185,11 @@ describe("local data safety", () => {
     addProfile(current);
     current.profile!.name = "当前版本";
     saveState(current);
-    storage.failedWrites.add("stack-trail:v7");
+    storage.failedWrites.add("stack-trail:v8");
 
     expect(() => restoreRecoverySnapshot(snapshot.id)).toThrow("Storage quota exceeded");
-    expect(storage.getItem("stack-trail:v7:pending")).toBeNull();
-    expect(JSON.parse(storage.getItem("stack-trail:v7")!).profile.name).toBe("当前版本");
+    expect(storage.getItem("stack-trail:v8:pending")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v8")!).profile.name).toBe("当前版本");
   });
 
   it("previews and migrates a backup before replacing current data", async () => {
@@ -204,9 +204,32 @@ describe("local data safety", () => {
     } as File;
 
     const preview = await previewBackup(file);
-    expect(preview.state.schemaVersion).toBe(7);
+    expect(preview.state.schemaVersion).toBe(8);
     expect(preview.sourceSchemaVersion).toBe(3);
     expect(preview.warnings[0]).toContain("迁移");
+  });
+
+  it("migrates the previous v7 key into schema v8 execution state", () => {
+    const legacy = createInitialState() as unknown as Record<string, unknown>;
+    legacy.schemaVersion = 7;
+    addProfile(legacy as unknown as ReturnType<typeof createInitialState>);
+    const project = createProject({
+      title: "v7 长期项目",
+      summary: "旧数据升级后继续使用同一套任务、证据和决策。",
+      plan: defaultProjectPlan(),
+    }) as unknown as Record<string, unknown>;
+    delete project.weeklyMissions;
+    delete project.workSessions;
+    legacy.project = project;
+    localStorage.setItem("stack-trail:v7", JSON.stringify(legacy));
+
+    const loaded = loadStateWithReport();
+
+    expect(loaded.source).toBe("legacy");
+    expect(loaded.state.schemaVersion).toBe(8);
+    expect(loaded.state.project?.weeklyMissions).toEqual([]);
+    expect(loaded.state.project?.workSessions).toEqual([]);
+    expect(localStorage.getItem("stack-trail:v8")).not.toBeNull();
   });
 
   it("discloses reference repairs during backup preview", async () => {
@@ -279,7 +302,7 @@ describe("local data safety", () => {
     source.project.gates.release.passedAt = "2026-07-26T00:00:00.000Z";
     source.project.status = "completed";
     source.project.published = true;
-    localStorage.setItem("stack-trail:v7", JSON.stringify(source));
+    localStorage.setItem("stack-trail:v8", JSON.stringify(source));
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("current");
@@ -293,10 +316,10 @@ describe("local data safety", () => {
   it("rejects invalid JSON without changing the current store", async () => {
     const state = createInitialState();
     saveState(state);
-    const before = localStorage.getItem("stack-trail:v7");
+    const before = localStorage.getItem("stack-trail:v8");
     const file = { name: "not-backup.json", size: 8, text: async () => "not-json" } as File;
 
     await expect(previewBackup(file)).rejects.toThrow("未修改当前数据");
-    expect(localStorage.getItem("stack-trail:v7")).toBe(before);
+    expect(localStorage.getItem("stack-trail:v8")).toBe(before);
   });
 });

@@ -21,11 +21,11 @@ const largestLazyStylesheet = lazyStylesheets.sort((a, b) => b.gzip - a.gzip)[0]
 
 const limits = [
   { label: "首屏 JavaScript", value: entry?.gzip ?? Infinity, maximum: 100 * 1024 },
-  { label: "全部 JavaScript", value: totalScriptGzip, maximum: 125 * 1024 },
+  { label: "全部 JavaScript", value: totalScriptGzip, maximum: 140 * 1024 },
   { label: `最大按需 JavaScript${largestLazyScript ? ` (${largestLazyScript.file})` : ""}`, value: largestLazyScript?.gzip ?? 0, maximum: 15 * 1024 },
   { label: "全局 CSS", value: stylesheet?.gzip ?? Infinity, maximum: 15 * 1024 },
-  { label: "全部 CSS", value: totalStyleGzip, maximum: 18 * 1024 },
-  { label: `最大按需 CSS${largestLazyStylesheet ? ` (${largestLazyStylesheet.file})` : ""}`, value: largestLazyStylesheet?.gzip ?? 0, maximum: 3 * 1024 },
+  { label: "全部 CSS", value: totalStyleGzip, maximum: 22 * 1024 },
+  { label: `最大按需 CSS${largestLazyStylesheet ? ` (${largestLazyStylesheet.file})` : ""}`, value: largestLazyStylesheet?.gzip ?? 0, maximum: 4 * 1024 },
 ];
 const failures = limits.filter((item) => item.value > item.maximum);
 

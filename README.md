@@ -8,10 +8,15 @@
 
 ## 当前版本
 
-v0.10.3 覆盖：
+v0.11.0 覆盖：
 
 - 首次引导、轻量能力诊断和人机责任确认；
 - 成长首页、唯一下一步、项目周次与每周复盘；
+- 实战驾驶舱：每周锁定一个可验证结果、最多三个优先任务、证据目标与范围风险；
+- 30–180 分钟专注工作会话：刷新后可靠恢复，结束时把实际成果、阻碍与下一动作回写原任务；
+- 会话成果可同步为过程证据和证据化决策，不另建一套任务或成果系统；
+- 基于真实任务、会话、证据和决策自动生成周复盘草稿；
+- 四关预演与阻断雷达，在正式检查前集中披露逾期、证据、边界和材料缺口；
 - “用户访谈洞察整理器”三天热身任务；
 - 可配置用户、目标、周期、每周投入、成功信号、约束和非目标的个人主项目；
 - 选题、方案、Demo、发布四个证据关卡，以及 16 个 30–180 分钟结构化任务；
@@ -61,7 +66,7 @@ v0.10.3 覆盖：
 - `npm run analyze` 可按需生成被 Git 忽略的模块体积报告；图标词汇合并后全部 JavaScript 从 124.2 kB 降至 122.9 kB gzip；
 - 产品调优日志与 CSV 导出。
 
-当前数据采用 schema v7 的版本化 `localStorage` 持久化，自动兼容并修复 v0.1–v0.8 与字段不完整的旧备份，适合发起人单人自测。模型密钥只在服务端读取；未配置模型或模型不可用时，应用自动使用静态陪练，任务和 Rubric 不受影响。
+当前数据采用 schema v8 的版本化 `localStorage` 持久化，自动兼容并修复 v0.1–v0.10 与字段不完整的旧备份，适合发起人单人自测。模型密钥只在服务端读取；未配置模型或模型不可用时，应用自动使用静态陪练，任务和 Rubric 不受影响。
 
 ## 本地运行
 
@@ -92,26 +97,27 @@ npm run check
 2. [开发交接说明](docs/development-handoff.md)
 3. [长程开发路线](docs/development-roadmap.md)
 4. [v0.3–v0.5 迭代计划](docs/v0.3-v0.5-iteration-plan.md)
-5. [v0.10.3 交付收尾审计](docs/v0.10.3-delivery-audit.md)
-6. [v0.10.1 生产服务审计](docs/v0.10.1-server-audit.md)
-7. [v0.10 验收清单](docs/v0.10-acceptance.md)
-8. [v0.9.2 存储韧性审计](docs/v0.9.2-resilience-audit.md)
-9. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
-10. [v0.9 验收清单](docs/v0.9-acceptance.md)
-11. [v0.8 验收清单](docs/v0.8-acceptance.md)
-12. [v0.7 验收清单](docs/v0.7-acceptance.md)
-13. [v0.6 验收清单](docs/v0.6-acceptance.md)
-14. [v0.5 验收清单](docs/v0.5-acceptance.md)
-15. [v0.4 验收清单](docs/v0.4-acceptance.md)
-16. [v0.3 验收清单](docs/v0.3-acceptance.md)
-17. [项目协作规则](AGENTS.md)
+5. [v0.11 验收清单](docs/v0.11-acceptance.md)
+6. [v0.10.3 交付收尾审计](docs/v0.10.3-delivery-audit.md)
+7. [v0.10.1 生产服务审计](docs/v0.10.1-server-audit.md)
+8. [v0.10 验收清单](docs/v0.10-acceptance.md)
+9. [v0.9.2 存储韧性审计](docs/v0.9.2-resilience-audit.md)
+10. [v0.9.1 质量审计](docs/v0.9.1-quality-audit.md)
+11. [v0.9 验收清单](docs/v0.9-acceptance.md)
+12. [v0.8 验收清单](docs/v0.8-acceptance.md)
+13. [v0.7 验收清单](docs/v0.7-acceptance.md)
+14. [v0.6 验收清单](docs/v0.6-acceptance.md)
+15. [v0.5 验收清单](docs/v0.5-acceptance.md)
+16. [v0.4 验收清单](docs/v0.4-acceptance.md)
+17. [v0.3 验收清单](docs/v0.3-acceptance.md)
+18. [项目协作规则](AGENTS.md)
 
 ## 技术结构
 
 - `src/domain.ts`：项目计划、任务排期、执行活动、证据、决策、关卡蓝图、进度和静态材料预检；
-- `src/storage.ts`：schema v7 本地持久化、v1–v6 迁移、原子写入、备份预检与分层里程碑恢复；
+- `src/storage.ts`：schema v8 本地持久化、v1–v7 迁移、原子写入、备份预检与分层里程碑恢复；
 - `src/App.tsx`：应用壳与单人 P0 工作流；
-- `src/components/`、`src/features/`：共享编辑器、首次引导、项目记忆、验证实验、能力证据和求职案例等领域界面；
+- `src/components/`、`src/features/`：共享编辑器、首次引导、实战驾驶舱、项目记忆、验证实验、能力证据和求职案例等领域界面；
 - `server/ai-adapter.ts`：模型无关的服务端陪练适配与静态降级；
 - `server/index.ts`：AI API 与生产静态托管。
 

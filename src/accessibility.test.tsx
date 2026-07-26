@@ -109,7 +109,7 @@ describe("accessible product shell", () => {
         completedAt: "2026-07-26T00:00:00.000Z",
       },
     };
-    storage.setItem("stack-trail:v7", JSON.stringify(state));
+    storage.setItem("stack-trail:v8", JSON.stringify(state));
     storage.denyWrites = true;
     vi.stubGlobal("localStorage", storage);
     vi.stubGlobal("scrollTo", vi.fn());

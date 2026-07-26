@@ -17,7 +17,7 @@ export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "t
 export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
-export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome" | "session";
 export type GateAccess = "locked" | "active" | "passed";
 export type ValidationOutcome = "success" | "partial" | "blocked";
 export type ValidationPhase = "baseline" | "followup";
@@ -175,6 +175,36 @@ export interface WeeklyReview {
   updatedAt: string;
 }
 
+export interface WeeklyMission {
+  id: string;
+  week: number;
+  outcome: string;
+  priorityTaskIds: string[];
+  evidenceTarget: string;
+  risk: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkSession {
+  id: string;
+  week: number;
+  gateId: GateId;
+  taskId: string;
+  goal: string;
+  doneDefinition: string;
+  plannedMinutes: number;
+  actualMinutes: number;
+  outcome: string;
+  blocker: string;
+  nextAction: string;
+  status: "active" | "completed" | "abandoned";
+  evidenceIds: string[];
+  decisionIds: string[];
+  startedAt: string;
+  endedAt?: string;
+}
+
 export interface ActivityEvent {
   id: string;
   type: ActivityType;
@@ -277,6 +307,8 @@ export interface MainProject {
   gates: Record<GateId, Gate>;
   evidence: EvidenceItem[];
   decisions: DecisionRecord[];
+  weeklyMissions: WeeklyMission[];
+  workSessions: WorkSession[];
   weeklyReviews: WeeklyReview[];
   activity: ActivityEvent[];
   portfolioIntro: string;
@@ -319,7 +351,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 7;
+  schemaVersion: 8;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -490,6 +522,8 @@ export function createProject(input: CreateProjectInput): MainProject {
     gates,
     evidence: [],
     decisions: [],
+    weeklyMissions: [],
+    workSessions: [],
     weeklyReviews: [],
     activity: [],
     portfolioIntro: "",
@@ -517,7 +551,7 @@ export function createProject(input: CreateProjectInput): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     profile: null,
     warmup: [
       {
