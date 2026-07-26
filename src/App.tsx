@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ArrowRight,
   Bot,
+  BriefcaseBusiness,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -71,6 +72,7 @@ const AbilityMapV05 = lazy(() => import("./features/ability/AbilityMap").then((m
 const BackupCenter = lazy(() => import("./features/backup/BackupCenter").then((module) => ({ default: module.BackupCenter })));
 const ExecutionCockpitV011 = lazy(() => import("./features/cockpit/ExecutionCockpit").then((module) => ({ default: module.ExecutionCockpit })));
 const LaunchLabV012 = lazy(() => import("./features/launch/LaunchLab").then((module) => ({ default: module.LaunchLab })));
+const CareerReleaseV013 = lazy(() => import("./features/career/CareerRelease").then((module) => ({ default: module.CareerRelease })));
 
 function PageLoading() {
   return <div className="page-loading" role="status" aria-live="polite"><i /><span>正在打开项目材料…</span></div>;
@@ -84,6 +86,7 @@ const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
   { id: "evidence", label: "成果与决策", icon: Database },
   { id: "ability", label: "能力证据", icon: Gauge },
   { id: "portfolio", label: "作品集", icon: FileText },
+  { id: "career", label: "求职发布包", icon: BriefcaseBusiness },
   { id: "tuning", label: "调优记录", icon: ClipboardCheck },
 ];
 
@@ -998,6 +1001,7 @@ export default function App() {
     evidence: <EvidenceCenterV04 state={state} updateState={updateState} />,
     ability: <AbilityMapV05 state={state} />,
     portfolio: <PortfolioV05 state={state} updateState={updateState} />,
+    career: <CareerReleaseV013 state={state} updateState={updateState} />,
     tuning: <TuningLog state={state} updateState={updateState} />,
   }[view];
 

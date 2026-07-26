@@ -10,14 +10,14 @@ export const abilityDimensions = [
 
 export type AbilityDimension = (typeof abilityDimensions)[number];
 export type GateId = "topic" | "solution" | "demo" | "release";
-export type ViewId = "home" | "warmup" | "project" | "launch" | "evidence" | "ability" | "portfolio" | "tuning";
+export type ViewId = "home" | "warmup" | "project" | "launch" | "evidence" | "ability" | "portfolio" | "career" | "tuning";
 export type ReviewStatus = "pending" | "pass" | "revise";
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "test";
 export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
-export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome" | "session" | "experiment";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome" | "session" | "experiment" | "career";
 export type GateAccess = "locked" | "active" | "passed";
 export type ValidationOutcome = "success" | "partial" | "blocked";
 export type ValidationPhase = "baseline" | "followup";
@@ -27,6 +27,7 @@ export type LaunchExperimentStatus = "backlog" | "running" | "concluded";
 export type LaunchExperimentResult = "pending" | "continue" | "adjust" | "stop";
 export type CommercialSignalId = "repeat-use" | "willingness-to-pay" | "cost-to-serve" | "repeatable-delivery";
 export type CommercialSignalStatus = "untested" | "insufficient" | "supported";
+export type DefenseConfidence = "draft" | "needs-proof" | "supported";
 
 export interface Diagnosis {
   careerStage: string;
@@ -273,6 +274,28 @@ export interface CommercializationGate {
   updatedAt: string;
 }
 
+export interface CareerTarget {
+  roleTitle: string;
+  companyStage: string;
+  productDomain: string;
+  roleFocus: string[];
+  jobDescription: string;
+  proofPriority: string;
+  updatedAt: string;
+}
+
+export interface DefensePractice {
+  id: string;
+  promptId: string;
+  question: string;
+  answer: string;
+  evidenceIds: string[];
+  confidence: DefenseConfidence;
+  reflection: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ActivityEvent {
   id: string;
   type: ActivityType;
@@ -381,6 +404,8 @@ export interface MainProject {
   launchPlan: LaunchPlan;
   launchExperiments: LaunchExperiment[];
   commercializationGate: CommercializationGate;
+  careerTarget: CareerTarget;
+  defensePractices: DefensePractice[];
   weeklyReviews: WeeklyReview[];
   activity: ActivityEvent[];
   portfolioIntro: string;
@@ -423,7 +448,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 9;
+  schemaVersion: 10;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -633,6 +658,16 @@ export function createProject(input: CreateProjectInput): MainProject {
       nextTest: "",
       updatedAt: new Date().toISOString(),
     },
+    careerTarget: {
+      roleTitle: "产品经理",
+      companyStage: "",
+      productDomain: "",
+      roleFocus: ["全链路交付"],
+      jobDescription: "",
+      proofPriority: "",
+      updatedAt: new Date().toISOString(),
+    },
+    defensePractices: [],
     weeklyReviews: [],
     activity: [],
     portfolioIntro: "",
@@ -660,7 +695,7 @@ export function createProject(input: CreateProjectInput): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     profile: null,
     warmup: [
       {
@@ -1010,6 +1045,9 @@ export function getNextAction(state: AppState): { label: string; detail: string;
   }
   if (!state.project.commercializationGate.nextTest.trim()) {
     return { label: "更新商业化条件门", detail: "用实验证据判断下一项验证，而不是直接假设收费。", view: "launch" };
+  }
+  if (!state.project.careerTarget.jobDescription.trim()) {
+    return { label: "生成求职发布包", detail: "按目标岗位重组项目叙事、简历条目和答辩证据。", view: "career" };
   }
   return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
 }

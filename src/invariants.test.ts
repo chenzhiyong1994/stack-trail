@@ -225,6 +225,26 @@ function createGraphState(): AppState {
     nextTest: "继续进行不收款的报价访谈，验证价格敏感区间",
     updatedAt: createdAt,
   };
+  project.careerTarget = {
+    roleTitle: "产品经理",
+    companyStage: "成长型团队",
+    productDomain: "效率工具",
+    roleFocus: ["全链路交付", "用户验证"],
+    jobDescription: "负责从用户研究、产品交付到上线后验证的完整产品工作。",
+    proofPriority: "证明独立完成证据驱动迭代的能力",
+    updatedAt: createdAt,
+  };
+  project.defensePractices = [{
+    id: "practice-1",
+    promptId: "changed-mind",
+    question: "哪条证据真正改变了你的判断？",
+    answer: "三场基线测试反复出现恢复入口问题，因此我把恢复入口改版放在其他优化之前。",
+    evidenceIds: ["session-e-0", "iteration-conclusion-e"],
+    confidence: "supported",
+    reflection: "先讲行为证据，再讲优先级判断。",
+    createdAt,
+    updatedAt: createdAt,
+  }];
   project.gates.release.checkHistory = [{
     id: "check-1",
     status: "pass",
@@ -296,6 +316,10 @@ function expectReferenceIntegrity(state: AppState) {
       expect(signal.evidenceIds.some((id) => project.evidence.find((item) => item.id === id)?.strength === "strong")).toBe(true);
     }
   });
+  project.defensePractices.forEach((practice) => {
+    practice.evidenceIds.forEach((id) => expect(allEvidenceIds.has(id)).toBe(true));
+    if (practice.confidence === "supported") expect(practice.evidenceIds.length).toBeGreaterThan(0);
+  });
   gateOrder.forEach((gateId) => {
     project.gates[gateId].checkHistory.forEach((check) => {
       check.completedTaskIds.forEach((id) => expect(allTaskIds.has(id)).toBe(true));
@@ -333,6 +357,7 @@ describe("cross-feature state invariants", () => {
         corruptWorkSessionReferences: fc.boolean(),
         corruptLaunchReferences: fc.boolean(),
         corruptCommercialReferences: fc.boolean(),
+        corruptCareerReferences: fc.boolean(),
         corruptCheckReferences: fc.boolean(),
         dropOutcomeBaseline: fc.boolean(),
       }),
@@ -367,6 +392,10 @@ describe("cross-feature state invariants", () => {
         }
         if (damage.corruptCommercialReferences) {
           project.commercializationGate.signals[0].evidenceIds.push("missing-evidence");
+        }
+        if (damage.corruptCareerReferences) {
+          project.defensePractices[0].evidenceIds = ["missing-evidence"];
+          project.defensePractices[0].confidence = "supported";
         }
         if (damage.corruptCheckReferences) {
           project.gates.release.checkHistory[0].completedTaskIds.push("missing-task");

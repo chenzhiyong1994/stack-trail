@@ -16,10 +16,11 @@ import {
 } from "./domain";
 import { downloadTextFile } from "./download";
 
-const STORAGE_KEY = "stack-trail:v9";
-const TEMP_STORAGE_KEY = "stack-trail:v9:pending";
+const STORAGE_KEY = "stack-trail:v10";
+const TEMP_STORAGE_KEY = "stack-trail:v10:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V9_STORAGE_KEY = "stack-trail:v9";
 const V8_STORAGE_KEY = "stack-trail:v8";
 const V7_STORAGE_KEY = "stack-trail:v7";
 const V6_STORAGE_KEY = "stack-trail:v6";
@@ -108,6 +109,7 @@ function checkpointSignature(state: AppState): string {
     activeSession: state.project?.workSessions.some((session) => session.status === "active") ?? false,
     launchExperiments: state.project?.launchExperiments.length ?? 0,
     runningExperiment: state.project?.launchExperiments.some((experiment) => experiment.status === "running") ?? false,
+    defensePractices: state.project?.defensePractices.length ?? 0,
     ...summary,
   });
 }
@@ -132,7 +134,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
                 : "automatic"
         ) as RecoverySnapshot["kind"],
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 9))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 10))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -253,6 +255,36 @@ function normalizeProject(value: unknown): MainProject | null {
     next30Days: asString(rawCaseStudy.next30Days),
     commercializationPath: asString(rawCaseStudy.commercializationPath),
   };
+  const rawCareerTarget = isRecord(value.careerTarget) ? value.careerTarget : {};
+  project.careerTarget = {
+    roleTitle: asString(rawCareerTarget.roleTitle, project.careerTarget.roleTitle),
+    companyStage: asString(rawCareerTarget.companyStage),
+    productDomain: asString(rawCareerTarget.productDomain),
+    roleFocus: Array.isArray(rawCareerTarget.roleFocus)
+      ? rawCareerTarget.roleFocus.filter((item): item is string => typeof item === "string").slice(0, 6)
+      : project.careerTarget.roleFocus,
+    jobDescription: asString(rawCareerTarget.jobDescription),
+    proofPriority: asString(rawCareerTarget.proofPriority),
+    updatedAt: asString(rawCareerTarget.updatedAt, project.createdAt),
+  };
+  project.defensePractices = Array.isArray(value.defensePractices)
+    ? value.defensePractices.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        promptId: asString(item.promptId),
+        question: asString(item.question),
+        answer: asString(item.answer),
+        evidenceIds: Array.isArray(item.evidenceIds)
+          ? item.evidenceIds.filter((id): id is string => typeof id === "string")
+          : [],
+        confidence:
+          item.confidence === "supported" || item.confidence === "needs-proof"
+            ? item.confidence
+            : "draft",
+        reflection: asString(item.reflection),
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+      }))
+    : [];
   const rawValidationPlan = isRecord(value.validationPlan) ? value.validationPlan : {};
   project.validationPlan = {
     hypothesis: asString(rawValidationPlan.hypothesis),
@@ -579,7 +611,8 @@ function normalizeProject(value: unknown): MainProject | null {
           item.type === "iteration" ||
           item.type === "outcome" ||
           item.type === "session" ||
-          item.type === "experiment"
+          item.type === "experiment" ||
+          item.type === "career"
             ? item.type
             : "task",
         label: asString(item.label),
@@ -818,6 +851,12 @@ function normalizeProject(value: unknown): MainProject | null {
       signal.status = "insufficient";
     }
   });
+  project.defensePractices.forEach((practice) => {
+    practice.evidenceIds = [...new Set(practice.evidenceIds)].filter((id) => evidenceIds.has(id));
+    if (practice.confidence === "supported" && !practice.evidenceIds.length) {
+      practice.confidence = "needs-proof";
+    }
+  });
   project.weeklyReviews.forEach((review) => {
     const referenceCount = review.taskIds.length + review.evidenceIds.length + review.decisionIds.length;
     review.taskIds = review.taskIds.filter((id) => taskIds.has(id));
@@ -938,6 +977,7 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 10 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 9 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 8 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 7 && Array.isArray(value.warmup)) return migrateV2(value);
@@ -947,7 +987,7 @@ export function migrateState(value: unknown): AppState {
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1–v9 备份");
+  throw new Error("不是有效的 Stack Trail v1–v10 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -1095,7 +1135,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V8_STORAGE_KEY, V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V9_STORAGE_KEY, V8_STORAGE_KEY, V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     let legacyRaw: string | null = null;
     try {

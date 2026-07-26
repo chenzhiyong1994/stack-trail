@@ -216,7 +216,7 @@ describe("Stack Trail domain", () => {
       tuningIssues: [],
     });
 
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
     expect(migrated.project?.title).toBe("旧项目");
     expect(migrated.project?.gates.topic.submission.artifact).toBe("旧选题成果");
     expect(migrated.project?.gates.topic.tasks.every((task) => task.status === "done")).toBe(true);
@@ -260,7 +260,7 @@ describe("Stack Trail domain", () => {
     };
 
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
     expect(migrated.project?.evidence[0]).toMatchObject({ stance: "support", strength: "medium" });
     expect(migrated.project?.decisions[0]).toMatchObject({ status: "active", outcome: "" });
     expect(migrated.project?.activity).toEqual([]);
