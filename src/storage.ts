@@ -1,6 +1,7 @@
 import {
   createInitialState,
   createProject,
+  defaultCommercializationSignals,
   defaultProjectPlan,
   emptySubmission,
   gateOrder,
@@ -15,10 +16,11 @@ import {
 } from "./domain";
 import { downloadTextFile } from "./download";
 
-const STORAGE_KEY = "stack-trail:v8";
-const TEMP_STORAGE_KEY = "stack-trail:v8:pending";
+const STORAGE_KEY = "stack-trail:v9";
+const TEMP_STORAGE_KEY = "stack-trail:v9:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V8_STORAGE_KEY = "stack-trail:v8";
 const V7_STORAGE_KEY = "stack-trail:v7";
 const V6_STORAGE_KEY = "stack-trail:v6";
 const V5_STORAGE_KEY = "stack-trail:v5";
@@ -104,6 +106,8 @@ function checkpointSignature(state: AppState): string {
     weeklyMissions: state.project?.weeklyMissions.length ?? 0,
     workSessions: state.project?.workSessions.length ?? 0,
     activeSession: state.project?.workSessions.some((session) => session.status === "active") ?? false,
+    launchExperiments: state.project?.launchExperiments.length ?? 0,
+    runningExperiment: state.project?.launchExperiments.some((experiment) => experiment.status === "running") ?? false,
     ...summary,
   });
 }
@@ -128,7 +132,7 @@ function readRecoverySnapshots(): RecoverySnapshot[] {
                 : "automatic"
         ) as RecoverySnapshot["kind"],
         createdAt: asString(item.createdAt, new Date().toISOString()),
-        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 8))),
+        schemaVersion: Math.max(1, Math.round(asNumber(item.schemaVersion, 9))),
         summary: isRecord(item.summary)
           ? {
               projectTitle: asString(item.summary.projectTitle, "未知项目"),
@@ -462,6 +466,89 @@ function normalizeProject(value: unknown): MainProject | null {
         endedAt: typeof item.endedAt === "string" ? item.endedAt : undefined,
       }))
     : [];
+  const rawBusinessLoop = isRecord(value.businessLoop) ? value.businessLoop : {};
+  project.businessLoop = {
+    targetUser: asString(rawBusinessLoop.targetUser, project.businessLoop.targetUser),
+    trigger: asString(rawBusinessLoop.trigger),
+    coreAction: asString(rawBusinessLoop.coreAction),
+    valueMoment: asString(rawBusinessLoop.valueMoment, project.businessLoop.valueMoment),
+    repeatSignal: asString(rawBusinessLoop.repeatSignal, project.businessLoop.repeatSignal),
+    biggestRisk: asString(rawBusinessLoop.biggestRisk, project.businessLoop.biggestRisk),
+    updatedAt: asString(rawBusinessLoop.updatedAt, project.createdAt),
+  };
+  const rawLaunchPlan = isRecord(value.launchPlan) ? value.launchPlan : {};
+  const rawLaunchWeeks = Array.isArray(rawLaunchPlan.weeks) ? rawLaunchPlan.weeks : [];
+  project.launchPlan = {
+    goal: asString(rawLaunchPlan.goal, project.launchPlan.goal),
+    audienceSource: asString(rawLaunchPlan.audienceSource),
+    channelRationale: asString(rawLaunchPlan.channelRationale),
+    constraints: asString(rawLaunchPlan.constraints, project.launchPlan.constraints),
+    weeks: project.launchPlan.weeks.map((fallbackWeek) => {
+      const rawWeek = rawLaunchWeeks.find((item) => isRecord(item) && item.week === fallbackWeek.week);
+      return isRecord(rawWeek)
+        ? {
+            week: fallbackWeek.week,
+            objective: asString(rawWeek.objective),
+            actions: asString(rawWeek.actions),
+            successSignal: asString(rawWeek.successSignal),
+          }
+        : fallbackWeek;
+    }),
+    updatedAt: asString(rawLaunchPlan.updatedAt, project.createdAt),
+  };
+  project.launchExperiments = Array.isArray(value.launchExperiments)
+    ? value.launchExperiments.filter(isRecord).map((item) => ({
+        id: asString(item.id, crypto.randomUUID()),
+        title: asString(item.title, "迁移的冷启动实验"),
+        hypothesis: asString(item.hypothesis),
+        audience: asString(item.audience),
+        channel: asString(item.channel),
+        action: asString(item.action),
+        successCriterion: asString(item.successCriterion),
+        plannedStart: asString(item.plannedStart, getLocalDateInputValue()),
+        plannedEnd: asString(item.plannedEnd, asString(item.plannedStart, getLocalDateInputValue())),
+        status: item.status === "running" || item.status === "concluded" ? item.status : "backlog",
+        result:
+          item.result === "continue" || item.result === "adjust" || item.result === "stop"
+            ? item.result
+            : "pending",
+        exposureCount: Math.max(0, Math.round(asNumber(item.exposureCount))),
+        responseCount: Math.max(0, Math.round(asNumber(item.responseCount))),
+        activationCount: Math.max(0, Math.round(asNumber(item.activationCount))),
+        repeatCount: Math.max(0, Math.round(asNumber(item.repeatCount))),
+        observation: asString(item.observation),
+        evidenceId: asString(item.evidenceId),
+        decisionId: asString(item.decisionId),
+        outcomeMetricId: asString(item.outcomeMetricId),
+        outcomeMeasurementId: asString(item.outcomeMeasurementId),
+        createdAt: asString(item.createdAt, new Date().toISOString()),
+        updatedAt: asString(item.updatedAt, asString(item.createdAt, new Date().toISOString())),
+      }))
+    : [];
+  const rawCommercializationGate = isRecord(value.commercializationGate) ? value.commercializationGate : {};
+  const rawCommercialSignals = Array.isArray(rawCommercializationGate.signals)
+    ? rawCommercializationGate.signals
+    : [];
+  project.commercializationGate = {
+    signals: defaultCommercializationSignals().map((fallbackSignal) => {
+      const rawSignal = rawCommercialSignals.find((item) => isRecord(item) && item.id === fallbackSignal.id);
+      return isRecord(rawSignal)
+        ? {
+            id: fallbackSignal.id,
+            status:
+              rawSignal.status === "supported" || rawSignal.status === "insufficient"
+                ? rawSignal.status
+                : "untested",
+            claim: asString(rawSignal.claim),
+            evidenceIds: Array.isArray(rawSignal.evidenceIds)
+              ? rawSignal.evidenceIds.filter((id): id is string => typeof id === "string")
+              : [],
+          }
+        : fallbackSignal;
+    }),
+    nextTest: asString(rawCommercializationGate.nextTest),
+    updatedAt: asString(rawCommercializationGate.updatedAt, project.createdAt),
+  };
   project.weeklyReviews = Array.isArray(value.weeklyReviews)
     ? value.weeklyReviews.filter(isRecord).map((item) => ({
         id: asString(item.id, crypto.randomUUID()),
@@ -491,7 +578,8 @@ function normalizeProject(value: unknown): MainProject | null {
           item.type === "coach" ||
           item.type === "iteration" ||
           item.type === "outcome" ||
-          item.type === "session"
+          item.type === "session" ||
+          item.type === "experiment"
             ? item.type
             : "task",
         label: asString(item.label),
@@ -661,6 +749,7 @@ function normalizeProject(value: unknown): MainProject | null {
     }
   });
   const decisionIds = new Set(project.decisions.map((decision) => decision.id));
+  const outcomeMetricIds = new Set(project.outcomeMetrics.map((metric) => metric.id));
   const taskIds = new Set(gateOrder.flatMap((gateId) => project.gates[gateId].tasks.map((task) => task.id)));
   project.weeklyMissions = project.weeklyMissions
     .map((mission) => ({
@@ -685,6 +774,48 @@ function normalizeProject(value: unknown): MainProject | null {
         session.endedAt = session.endedAt ?? session.startedAt;
       }
       activeSessionSeen = true;
+    }
+  });
+  let runningExperimentSeen = false;
+  project.launchExperiments.forEach((experiment) => {
+    if (experiment.status === "running") {
+      if (runningExperimentSeen) experiment.status = "backlog";
+      runningExperimentSeen = true;
+    }
+    if (experiment.status === "concluded") {
+      const decision = project.decisions.find((item) => item.id === experiment.decisionId);
+      if (!evidenceIds.has(experiment.evidenceId) || !decision || decision.status !== "active") {
+        experiment.status = "backlog";
+        experiment.result = "pending";
+        experiment.evidenceId = "";
+        experiment.decisionId = "";
+        experiment.outcomeMetricId = "";
+        experiment.outcomeMeasurementId = "";
+      }
+    }
+    if (
+      experiment.outcomeMetricId &&
+      (
+        !outcomeMetricIds.has(experiment.outcomeMetricId) ||
+        !project.outcomeMetrics
+          .find((metric) => metric.id === experiment.outcomeMetricId)
+          ?.measurements.some((measurement) => measurement.id === experiment.outcomeMeasurementId)
+      )
+    ) {
+      experiment.outcomeMetricId = "";
+      experiment.outcomeMeasurementId = "";
+    }
+  });
+  project.commercializationGate.signals.forEach((signal) => {
+    signal.evidenceIds = [...new Set(signal.evidenceIds)].filter((id) => evidenceIds.has(id));
+    if (signal.status !== "untested" && (!signal.claim.trim() || !signal.evidenceIds.length)) {
+      signal.status = "untested";
+      signal.claim = "";
+    } else if (
+      signal.status === "supported" &&
+      !signal.evidenceIds.some((id) => project.evidence.find((item) => item.id === id)?.strength === "strong")
+    ) {
+      signal.status = "insufficient";
     }
   });
   project.weeklyReviews.forEach((review) => {
@@ -807,6 +938,7 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 9 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 8 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 7 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 6 && Array.isArray(value.warmup)) return migrateV2(value);
@@ -815,7 +947,7 @@ export function migrateState(value: unknown): AppState {
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1–v8 备份");
+  throw new Error("不是有效的 Stack Trail v1–v9 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -963,7 +1095,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V8_STORAGE_KEY, V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     let legacyRaw: string | null = null;
     try {

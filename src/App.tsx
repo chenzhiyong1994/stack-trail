@@ -11,6 +11,7 @@ import {
   Download,
   FileText,
   Flag,
+  FlaskConical,
   Gauge,
   GitCommit,
   Home,
@@ -69,6 +70,7 @@ const PortfolioV05 = lazy(() => import("./features/portfolio/Portfolio").then((m
 const AbilityMapV05 = lazy(() => import("./features/ability/AbilityMap").then((module) => ({ default: module.AbilityMap })));
 const BackupCenter = lazy(() => import("./features/backup/BackupCenter").then((module) => ({ default: module.BackupCenter })));
 const ExecutionCockpitV011 = lazy(() => import("./features/cockpit/ExecutionCockpit").then((module) => ({ default: module.ExecutionCockpit })));
+const LaunchLabV012 = lazy(() => import("./features/launch/LaunchLab").then((module) => ({ default: module.LaunchLab })));
 
 function PageLoading() {
   return <div className="page-loading" role="status" aria-live="polite"><i /><span>正在打开项目材料…</span></div>;
@@ -78,6 +80,7 @@ const navigation: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
   { id: "home", label: "实战驾驶舱", icon: Home },
   { id: "warmup", label: "热身路线", icon: Flag },
   { id: "project", label: "项目工作台", icon: ClipboardCheck },
+  { id: "launch", label: "冷启动实验", icon: FlaskConical },
   { id: "evidence", label: "成果与决策", icon: Database },
   { id: "ability", label: "能力证据", icon: Gauge },
   { id: "portfolio", label: "作品集", icon: FileText },
@@ -991,6 +994,7 @@ export default function App() {
     home: <Dashboard state={state} onNavigate={navigateTo} updateState={updateState} />,
     warmup: <Warmup state={state} updateState={updateState} openCoach={openCoach} />,
     project: <ProjectWorkspace state={state} updateState={updateState} openCoach={openCoach} />,
+    launch: <LaunchLabV012 state={state} updateState={updateState} />,
     evidence: <EvidenceCenterV04 state={state} updateState={updateState} />,
     ability: <AbilityMapV05 state={state} />,
     portfolio: <PortfolioV05 state={state} updateState={updateState} />,

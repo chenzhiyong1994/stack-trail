@@ -191,6 +191,40 @@ function createGraphState(): AppState {
     startedAt: createdAt,
     endedAt: createdAt,
   }];
+  project.launchExperiments = [{
+    id: "launch-experiment-1",
+    title: "恢复入口私域实验",
+    hypothesis: "如果在真实恢复场景发送入口，目标用户会完成核心任务",
+    audience: "三位独立产品经理",
+    channel: "微信私聊",
+    action: "发送恢复入口并观察独立完成行为",
+    successCriterion: "至少两人完成并有一人重复使用",
+    plannedStart: "2026-07-20",
+    plannedEnd: "2026-07-26",
+    status: "concluded",
+    result: "continue",
+    exposureCount: 3,
+    responseCount: 3,
+    activationCount: 3,
+    repeatCount: 2,
+    observation: "三位用户均完成核心任务，其中两位在一周内再次使用。",
+    evidenceId: "iteration-conclusion-e",
+    decisionId: "decision-1",
+    outcomeMetricId: "metric-1",
+    outcomeMeasurementId: "measurement-1",
+    createdAt,
+    updatedAt: createdAt,
+  }];
+  project.commercializationGate = {
+    signals: project.commercializationGate.signals.map((signal) => ({
+      ...signal,
+      status: "supported",
+      claim: "三位真实用户在同一口径下形成了可定位的支持证据。",
+      evidenceIds: ["iteration-conclusion-e"],
+    })),
+    nextTest: "继续进行不收款的报价访谈，验证价格敏感区间",
+    updatedAt: createdAt,
+  };
   project.gates.release.checkHistory = [{
     id: "check-1",
     status: "pass",
@@ -244,6 +278,24 @@ function expectReferenceIntegrity(state: AppState) {
     session.decisionIds.forEach((id) => expect(allDecisionIds.has(id)).toBe(true));
   });
   expect(project.workSessions.filter((session) => session.status === "active").length).toBeLessThanOrEqual(1);
+  project.launchExperiments.forEach((experiment) => {
+    if (experiment.status === "concluded") {
+      expect(allEvidenceIds.has(experiment.evidenceId)).toBe(true);
+      expect(allDecisionIds.has(experiment.decisionId)).toBe(true);
+      expect(project.decisions.find((item) => item.id === experiment.decisionId)?.status).toBe("active");
+      if (experiment.outcomeMetricId) {
+        const metric = project.outcomeMetrics.find((item) => item.id === experiment.outcomeMetricId);
+        expect(metric?.measurements.some((measurement) => measurement.id === experiment.outcomeMeasurementId)).toBe(true);
+      }
+    }
+  });
+  expect(project.launchExperiments.filter((experiment) => experiment.status === "running").length).toBeLessThanOrEqual(1);
+  project.commercializationGate.signals.forEach((signal) => {
+    signal.evidenceIds.forEach((id) => expect(allEvidenceIds.has(id)).toBe(true));
+    if (signal.status === "supported") {
+      expect(signal.evidenceIds.some((id) => project.evidence.find((item) => item.id === id)?.strength === "strong")).toBe(true);
+    }
+  });
   gateOrder.forEach((gateId) => {
     project.gates[gateId].checkHistory.forEach((check) => {
       check.completedTaskIds.forEach((id) => expect(allTaskIds.has(id)).toBe(true));
@@ -279,6 +331,8 @@ describe("cross-feature state invariants", () => {
         corruptReviewReferences: fc.boolean(),
         corruptMissionReferences: fc.boolean(),
         corruptWorkSessionReferences: fc.boolean(),
+        corruptLaunchReferences: fc.boolean(),
+        corruptCommercialReferences: fc.boolean(),
         corruptCheckReferences: fc.boolean(),
         dropOutcomeBaseline: fc.boolean(),
       }),
@@ -304,6 +358,15 @@ describe("cross-feature state invariants", () => {
           project.workSessions[0].taskId = "missing-task";
           project.workSessions[0].evidenceIds.push("missing-evidence");
           project.workSessions[0].decisionIds.push("missing-decision");
+        }
+        if (damage.corruptLaunchReferences) {
+          project.launchExperiments[0].evidenceId = "missing-evidence";
+          project.launchExperiments[0].decisionId = "missing-decision";
+          project.launchExperiments[0].outcomeMetricId = "missing-metric";
+          project.launchExperiments[0].outcomeMeasurementId = "missing-measurement";
+        }
+        if (damage.corruptCommercialReferences) {
+          project.commercializationGate.signals[0].evidenceIds.push("missing-evidence");
         }
         if (damage.corruptCheckReferences) {
           project.gates.release.checkHistory[0].completedTaskIds.push("missing-task");

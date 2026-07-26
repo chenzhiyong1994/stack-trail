@@ -9,6 +9,7 @@ import {
 } from "../../domain";
 import { getIterationComparison, getValidationInsights } from "../validation/validation-model";
 import { getOutcomeMetricSummary } from "../outcomes/outcome-model";
+import { getCommercializationVerdict } from "../launch/launch-model";
 
 export type PortfolioMode = "brief" | "full" | "retro" | "defense";
 
@@ -123,6 +124,26 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
   const concludedCycles = project.iterationCycles.filter((cycle) => cycle.status === "concluded");
   const adoptedCoach = state.coachLogs.filter((item) => item.adopted);
   const rejectedCoach = state.coachLogs.filter((item) => item.helpful === false);
+  const concludedLaunchExperiments = project.launchExperiments.filter((item) => item.status === "concluded");
+  const launchExperimentStory = concludedLaunchExperiments
+    .map((experiment) => (
+      `- ${experiment.title}：${experiment.result === "continue" ? "继续" : experiment.result === "adjust" ? "调整" : "停止"}；触达/响应/激活/重复使用 ${experiment.exposureCount}/${experiment.responseCount}/${experiment.activationCount}/${experiment.repeatCount}；${experiment.observation}`
+    ))
+    .join("\n");
+  const commercializationVerdict = getCommercializationVerdict(project.commercializationGate);
+  const commercializationStory = compactLines([
+    `当前条件：${commercializationVerdict === "offer-test-ready" ? "四项条件已有强证据，可进行小范围报价测试；不等同于已商业化" : commercializationVerdict === "conditions-forming" ? "部分条件形成，仍需补证据" : "尚不具备商业化条件"}。`,
+    ...project.commercializationGate.signals.map((signal) => {
+      const label = {
+        "repeat-use": "重复使用",
+        "willingness-to-pay": "付费意愿",
+        "cost-to-serve": "服务成本",
+        "repeatable-delivery": "可重复交付",
+      }[signal.id];
+      return `${label}：${signal.status === "supported" ? "已有支持" : signal.status === "insufficient" ? "证据不足" : "待验证"}${signal.claim ? `；${signal.claim}` : ""}`;
+    }),
+    project.commercializationGate.nextTest ? `下一项验证：${project.commercializationGate.nextTest}` : undefined,
+  ]);
 
   const validationEvidence = project.evidence
     .filter((item) => item.linkedGateId === "release" || item.type === "test" || item.type === "interview")
@@ -157,9 +178,11 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
     })
     .join("\n");
   const businessLoop = compactLines([
-    `目标用户：${project.plan.targetUser || "待补充"}。`,
-    `触发问题：${project.summary || "待补充项目问题"}`,
-    `核心交付：从问题证据、方案取舍和可运行 Demo，推进到“${project.validationPlan.task || "目标用户独立完成核心任务"}”。`,
+    `目标用户：${project.businessLoop.targetUser || project.plan.targetUser || "待补充"}。`,
+    `触发时刻：${project.businessLoop.trigger || project.summary || "待补充项目问题"}`,
+    `核心动作：${project.businessLoop.coreAction || project.validationPlan.task || "目标用户独立完成核心任务"}。`,
+    `价值时刻：${project.businessLoop.valueMoment || project.plan.targetOutcome || "待补充"}。`,
+    `重复信号：${project.businessLoop.repeatSignal || project.plan.successSignal || "待验证"}。`,
     validationInsights.validCount
       ? `验证反馈：已记录 ${validationInsights.validCount} 场有效行为测试，以 ${validationInsights.completionRate}% 独立完成率和重复阻碍决定下一轮。`
       : `验证反馈：以“${project.plan.successSignal || "目标用户独立完成核心任务"}”作为成功信号，记录行为而非满意度。`,
@@ -169,6 +192,9 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
     measuredOutcomes.length
       ? `交付之后：用 ${measuredOutcomes.map(({ metric }) => metric.name).join("、")} 继续追踪用户结果。`
       : "交付之后：建立带来源的结果指标，再判断产品是否真正改变用户结果。",
+    launchExperimentStory
+      ? `冷启动实验：\n${launchExperimentStory}`
+      : "冷启动实验：尚未形成继续、调整或停止结论。",
   ]);
 
   return {
@@ -203,6 +229,7 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
         ? `重复阻碍：${validationInsights.repeatedBlockers.map((item) => `${item.label}（${item.count} 次）`).join("；")}`
         : undefined,
       validationEvidence ? `验证资产：\n${validationEvidence}` : "尚未形成访谈或测试证据。",
+      launchExperimentStory ? `发布后运营实验：\n${launchExperimentStory}` : undefined,
     ]),
     iteration: compactLines([
       iterationStory ? `改版前后复测：\n${iterationStory}` : "尚未完成改版前后复测。",
@@ -234,17 +261,25 @@ export function buildCaseStudy(state: AppState): CaseStudyView | null {
       contradictions.length ? `存在 ${contradictions.length} 条反向证据，结论仍需继续验证。` : undefined,
       !project.caseStudy.verifiedOutcome.trim() ? "当前结果描述主要是目标，不应表述为已实现业务效果。" : undefined,
       !measuredOutcomes.length ? "尚无同时包含基线和结果检查点的量化指标，结果仍需补充可定位测量。" : undefined,
+      !concludedLaunchExperiments.length ? "发布后的冷启动路径尚未形成运营实验结论。" : undefined,
     ]),
     next30Days:
       project.caseStudy.next30Days.trim() ||
-      compactLines([
-        `第 1 周：完成 ${current.task.title}，处理 ${openIssues.length} 条待解决调优问题。`,
-        "第 2 周：补齐至少两条独立强证据，并复查当前关键决策。",
-        "第 3 周：让目标用户完成一次不经讲解的核心任务，记录行为而非满意度。",
-        "第 4 周：完成一次证据触发的实质迭代，更新结果、限制和作品集。",
-      ]),
+      (
+        project.launchPlan.weeks.every((week) => week.objective.trim() && week.actions.trim())
+          ? project.launchPlan.weeks
+              .map((week) => `第 ${week.week} 周：${week.objective}；${week.actions}；成功信号：${week.successSignal}`)
+              .join("\n\n")
+          : compactLines([
+              `第 1 周：完成 ${current.task.title}，处理 ${openIssues.length} 条待解决调优问题。`,
+              "第 2 周：补齐至少两条独立强证据，并复查当前关键决策。",
+              "第 3 周：让目标用户完成一次不经讲解的核心任务，记录行为而非满意度。",
+              "第 4 周：完成一次证据触发的实质迭代，更新结果、限制和作品集。",
+            ])
+      ),
     commercializationPath:
       project.caseStudy.commercializationPath.trim() ||
+      commercializationStory ||
       `当前不进入商业化建设。只有连续多轮验证达到“${project.plan.successSignal || "目标用户独立完成核心任务"}”，才先邀请 3–5 名同类用户试用；确认重复使用与付费意愿后，再评估服务化交付、订阅或团队方案。`,
     evidence: project.evidence,
     decisions: project.decisions,

@@ -10,19 +10,23 @@ export const abilityDimensions = [
 
 export type AbilityDimension = (typeof abilityDimensions)[number];
 export type GateId = "topic" | "solution" | "demo" | "release";
-export type ViewId = "home" | "warmup" | "project" | "evidence" | "ability" | "portfolio" | "tuning";
+export type ViewId = "home" | "warmup" | "project" | "launch" | "evidence" | "ability" | "portfolio" | "tuning";
 export type ReviewStatus = "pending" | "pass" | "revise";
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type EvidenceType = "text" | "link" | "image" | "file" | "interview" | "test";
 export type EvidenceStance = "support" | "contradict" | "neutral";
 export type EvidenceStrength = "weak" | "medium" | "strong";
 export type TaskScheduleStatus = "done" | "overdue" | "today" | "upcoming";
-export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome" | "session";
+export type ActivityType = "task" | "evidence" | "decision" | "review" | "gate" | "coach" | "iteration" | "outcome" | "session" | "experiment";
 export type GateAccess = "locked" | "active" | "passed";
 export type ValidationOutcome = "success" | "partial" | "blocked";
 export type ValidationPhase = "baseline" | "followup";
 export type IterationResult = "pending" | "improved" | "unchanged" | "regressed";
 export type OutcomeDirection = "increase" | "decrease";
+export type LaunchExperimentStatus = "backlog" | "running" | "concluded";
+export type LaunchExperimentResult = "pending" | "continue" | "adjust" | "stop";
+export type CommercialSignalId = "repeat-use" | "willingness-to-pay" | "cost-to-serve" | "repeatable-delivery";
+export type CommercialSignalStatus = "untested" | "insufficient" | "supported";
 
 export interface Diagnosis {
   careerStage: string;
@@ -205,6 +209,70 @@ export interface WorkSession {
   endedAt?: string;
 }
 
+export interface BusinessLoopCanvas {
+  targetUser: string;
+  trigger: string;
+  coreAction: string;
+  valueMoment: string;
+  repeatSignal: string;
+  biggestRisk: string;
+  updatedAt: string;
+}
+
+export interface LaunchPlanWeek {
+  week: 1 | 2 | 3 | 4;
+  objective: string;
+  actions: string;
+  successSignal: string;
+}
+
+export interface LaunchPlan {
+  goal: string;
+  audienceSource: string;
+  channelRationale: string;
+  constraints: string;
+  weeks: LaunchPlanWeek[];
+  updatedAt: string;
+}
+
+export interface LaunchExperiment {
+  id: string;
+  title: string;
+  hypothesis: string;
+  audience: string;
+  channel: string;
+  action: string;
+  successCriterion: string;
+  plannedStart: string;
+  plannedEnd: string;
+  status: LaunchExperimentStatus;
+  result: LaunchExperimentResult;
+  exposureCount: number;
+  responseCount: number;
+  activationCount: number;
+  repeatCount: number;
+  observation: string;
+  evidenceId: string;
+  decisionId: string;
+  outcomeMetricId: string;
+  outcomeMeasurementId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommercialSignal {
+  id: CommercialSignalId;
+  status: CommercialSignalStatus;
+  claim: string;
+  evidenceIds: string[];
+}
+
+export interface CommercializationGate {
+  signals: CommercialSignal[];
+  nextTest: string;
+  updatedAt: string;
+}
+
 export interface ActivityEvent {
   id: string;
   type: ActivityType;
@@ -309,6 +377,10 @@ export interface MainProject {
   decisions: DecisionRecord[];
   weeklyMissions: WeeklyMission[];
   workSessions: WorkSession[];
+  businessLoop: BusinessLoopCanvas;
+  launchPlan: LaunchPlan;
+  launchExperiments: LaunchExperiment[];
+  commercializationGate: CommercializationGate;
   weeklyReviews: WeeklyReview[];
   activity: ActivityEvent[];
   portfolioIntro: string;
@@ -351,7 +423,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 8;
+  schemaVersion: 9;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -496,6 +568,15 @@ export function defaultProjectPlan(): ProjectPlan {
   };
 }
 
+export function defaultCommercializationSignals(): CommercialSignal[] {
+  return [
+    { id: "repeat-use", status: "untested", claim: "", evidenceIds: [] },
+    { id: "willingness-to-pay", status: "untested", claim: "", evidenceIds: [] },
+    { id: "cost-to-serve", status: "untested", claim: "", evidenceIds: [] },
+    { id: "repeatable-delivery", status: "untested", claim: "", evidenceIds: [] },
+  ];
+}
+
 export function createProject(input: CreateProjectInput): MainProject {
   const gates = Object.fromEntries(gateBlueprints.map((blueprint) => [blueprint.id, createGate(blueprint)])) as Record<GateId, Gate>;
   const offsets = [0, 2, 4, 6, 7, 10, 14, 17, 21, 25, 28, 32, 35, 42, 49, 52];
@@ -524,6 +605,34 @@ export function createProject(input: CreateProjectInput): MainProject {
     decisions: [],
     weeklyMissions: [],
     workSessions: [],
+    businessLoop: {
+      targetUser: input.plan.targetUser,
+      trigger: "",
+      coreAction: "",
+      valueMoment: input.plan.targetOutcome,
+      repeatSignal: input.plan.successSignal,
+      biggestRisk: input.plan.constraints,
+      updatedAt: new Date().toISOString(),
+    },
+    launchPlan: {
+      goal: input.plan.targetOutcome,
+      audienceSource: "",
+      channelRationale: "",
+      constraints: input.plan.constraints,
+      weeks: [1, 2, 3, 4].map((week) => ({
+        week: week as 1 | 2 | 3 | 4,
+        objective: "",
+        actions: "",
+        successSignal: "",
+      })),
+      updatedAt: new Date().toISOString(),
+    },
+    launchExperiments: [],
+    commercializationGate: {
+      signals: defaultCommercializationSignals(),
+      nextTest: "",
+      updatedAt: new Date().toISOString(),
+    },
     weeklyReviews: [],
     activity: [],
     portfolioIntro: "",
@@ -551,7 +660,7 @@ export function createProject(input: CreateProjectInput): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     profile: null,
     warmup: [
       {
@@ -896,6 +1005,12 @@ export function getNextAction(state: AppState): { label: string; detail: string;
     return { label: projectTask.title, detail: `${gate.title} · ${timing} · 预计 ${projectTask.durationMinutes} 分钟`, view: "project" };
   }
   if (!state.project.published) return { label: "整理并发布作品集", detail: "用过程证据证明你的贡献。", view: "portfolio" };
+  if (!state.project.launchExperiments.some((experiment) => experiment.status === "concluded")) {
+    return { label: "设计第一个冷启动实验", detail: "从业务闭环中挑一个最可能被推翻的假设。", view: "launch" };
+  }
+  if (!state.project.commercializationGate.nextTest.trim()) {
+    return { label: "更新商业化条件门", detail: "用实验证据判断下一项验证，而不是直接假设收费。", view: "launch" };
+  }
   return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
 }
 
