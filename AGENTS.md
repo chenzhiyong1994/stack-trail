@@ -1,52 +1,52 @@
-# Stack Trail Project Guide
+# Stack Trail 项目指南
 
-## Purpose
+## 项目目的
 
-This repository implements the Stack Trail web product described in:
+本仓库实现以下文档描述的 Stack Trail Web 产品：
 
 1. `docs/product-framework.md`
 2. `docs/development-handoff.md`
 
-Read both files before product design, architecture, coding, testing, or deployment work.
+开展产品设计、架构、编码、测试或部署工作前，阅读以上两个文件。
 
-## Current Phase
+## 当前阶段
 
-The current phase is a single-user self-test MVP for the project initiator.
+当前阶段是面向项目发起人的单用户自测 MVP。
 
-Build the complete P0 path first:
+优先构建完整 P0 路径：
 
 `能力诊断 → 热身项目 → 个人主项目 → 四个硬关卡 → 作品集 → 调优清单`
 
-Do not add invitation, peer review, founder feedback queues, payments, community, recruiting, expert certification, or additional career tracks unless the user explicitly changes the product scope.
+除非用户明确改变产品范围，否则不要添加邀请、同伴评审、创始人反馈队列、支付、社区、招聘、专家认证或其他职业路径。
 
-## Product Source Of Truth
+## 产品事实来源
 
-- The canonical product decisions live in the sibling `product-manager` repository:
+- 权威产品决策位于相邻的 `product-manager` 仓库：
   `docs/fullstack-product-builder-framework.md`.
-- `docs/product-framework.md` is the development handoff snapshot.
-- Implementation discoveries may be recorded locally.
-- Changes to positioning, target users, learning path, quality gates, evaluation rules, AI boundaries, or MVP scope must be reconciled with the canonical product document.
+- `docs/product-framework.md` 是开发交接快照。
+- 实现过程中发现的信息可以记录在本项目。
+- 修改定位、目标用户、学习路径、质量关卡、评估规则、AI 边界或 MVP 范围时，必须与权威产品文档对账。
 
-## Implementation Principles
+## 实现原则
 
-- The first usable screen must help the user continue the real product workflow; do not start with a generic marketing page.
-- Prefer the smallest architecture that can complete the single-user path.
-- Do not build speculative multi-user abstractions before they are required.
-- Persist core project data and provide an export path so self-test results are not trapped in temporary storage.
-- Keep model credentials on the server. Never expose API keys to the browser or commit them.
-- Put model calls behind an adapter and keep the static task/Rubric experience usable when AI is unavailable.
-- AI feedback must reference user evidence and must not claim expert certification.
-- Do not publicly deploy or share the product until the user explicitly requests it.
+- 第一个可用页面必须帮助用户继续真实产品工作流，不要从通用营销页开始。
+- 优先采用能够完成单用户路径的最小架构。
+- 在确有需要之前，不要构建推测性的多用户抽象。
+- 持久化核心项目数据并提供导出路径，避免自测结果被困在临时存储中。
+- 模型凭证保留在服务端。不得向浏览器暴露 API Key，也不得提交到仓库。
+- 将模型调用封装在 Adapter 后；AI 不可用时，静态任务和 Rubric 体验仍应可用。
+- AI 反馈必须引用用户证据，不得声称提供专家认证。
+- 在用户明确要求之前，不要公开部署或分享产品。
 
-## Change Discipline
+## 改动纪律
 
-After changes:
+改动后：
 
-1. Inspect `git status --short`.
-2. Compare changed files with the requested scope.
-3. Review for unrelated refactors, generated files, secrets, or formatting churn.
-4. Run the narrowest meaningful validation.
-5. Update affected documentation when product behavior, environment variables, routes, data models, or workflows change.
-6. Commit a stable logical checkpoint unless the user asks to keep work uncommitted.
+1. 检查 `git status --short`。
+2. 将改动文件与请求范围进行对照。
+3. 检查无关重构、生成文件、密钥或格式噪音。
+4. 运行最窄且有意义的验证。
+5. 产品行为、环境变量、路由、数据模型或工作流变化时，更新受影响的文档。
+6. 除非用户要求保留未提交状态，否则提交稳定的逻辑检查点。
 
-Keep unrelated pre-existing work intact.
+保留预先存在的无关改动。
