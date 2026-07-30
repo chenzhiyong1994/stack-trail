@@ -129,6 +129,10 @@ npm run check
 19. [v0.3 验收清单](docs/v0.3-acceptance.md)
 20. [项目协作规则](AGENTS.md)
 
+## 专题知识
+
+- [Vibe Coding 时代全栈型角色技术标准](docs/vibe-coding-fullstack-technical-standard.md)：分析 Coding Agent 带来的 TL→EM 角色迁移，定义非程序员全栈型产品构建者需要具备的技术掌控力；当前为任务与 Rubric 校准材料，不自动改变现有通关规则。
+
 ## 技术结构
 
 - `src/domain.ts`：项目计划、任务排期、执行活动、证据、决策、关卡蓝图、进度和静态材料预检；
