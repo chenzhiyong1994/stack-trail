@@ -131,7 +131,7 @@ npm run check
 
 ## 专题知识
 
-- [非技术背景全栈型产品构建者 Vibe Coding 实践规范](docs/nontechnical-vibe-coding-practice-standard.md)：定义非技术背景角色的技术掌控边界、标准工作流、风险分级和能力证据；当前用于任务与 Rubric 校准，不自动改变现有通关规则。
+- [非技术背景全栈型角色技术能力边界](docs/nontechnical-fullstack-technical-capability-boundary.md)：定义用户必须拥有、需要理解、可以委托和必须升级的技术责任，并用真实项目判断表现而非工程操作清单评价能力；当前用于任务与 Rubric 校准，不自动改变现有通关规则。
 
 ## 技术结构
 
