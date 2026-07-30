@@ -17,7 +17,7 @@ import {
   type AppState,
   type GateId,
 } from "./domain";
-import { buildAbilityEvidence } from "./features/ability/ability-model";
+import { buildFullstackCapability } from "./features/ability/ability-model";
 import {
   buildCaseStudy,
   buildPortfolioMarkdown,
@@ -42,6 +42,8 @@ function completeOnboarding(state: AppState) {
       goal: "完成一份能证明全链路交付的独立项目",
       weeklyHours: "每周 8 小时",
       scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+      domainBaselines: { product: 1, design: 1, build: 1, quality: 1, operate: 1 },
+      anchorDomain: "product",
       completedAt: "2026-07-26T00:00:00.000Z",
     },
   };
@@ -241,7 +243,10 @@ describe("complete single-user journey", () => {
     expect(buildPortfolioMarkdown(state, "full")).toContain("## 10 反思、限制与下一步");
     expect(buildPortfolioMarkdown(state, "retro")).toContain("商业化机会（条件式假设）");
     expect(buildPortfolioMarkdown(state, "defense")).toContain("用户产品如何形成业务闭环");
-    expect(buildAbilityEvidence(state).filter((profile) => profile.status === "supported").length).toBeGreaterThanOrEqual(5);
+    const capability = buildFullstackCapability(state);
+    expect(capability.domains.filter((domain) => ["d1", "d2-signal"].includes(domain.level))).toHaveLength(4);
+    expect(capability.domains.find((domain) => domain.id === "operate")?.level).toBe("forming");
+    expect(capability.stage.id).toBe("L0");
 
     const restored = migrateState(JSON.parse(JSON.stringify(state)));
     expect(restored.project?.published).toBe(true);

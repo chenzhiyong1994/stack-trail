@@ -4,6 +4,7 @@ import {
   createRecoverySnapshot,
   listRecoverySnapshots,
   loadStateWithReport,
+  migrateState,
   previewBackup,
   restoreRecoverySnapshot,
   saveState,
@@ -43,6 +44,8 @@ function addProfile(state: ReturnType<typeof createInitialState>) {
       goal: "完成独立项目",
       weeklyHours: "8",
       scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+      domainBaselines: { product: 1, design: 1, build: 1, quality: 1, operate: 1 },
+      anchorDomain: "product",
       completedAt: "2026-07-26T00:00:00.000Z",
     },
   };
@@ -51,6 +54,36 @@ function addProfile(state: ReturnType<typeof createInitialState>) {
 describe("local data safety", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", new MemoryStorage());
+  });
+
+  it("migrates the legacy seven-dimension baseline into conservative five-domain hypotheses", () => {
+    const legacy = createInitialState() as unknown as Record<string, unknown>;
+    legacy.schemaVersion = 10;
+    addProfile(legacy as unknown as ReturnType<typeof createInitialState>);
+    const profile = legacy.profile as { diagnosis: { scores: Record<string, number>; domainBaselines?: unknown; anchorDomain?: unknown } };
+    delete profile.diagnosis.domainBaselines;
+    delete profile.diagnosis.anchorDomain;
+    profile.diagnosis.scores = {
+      问题发现: 4,
+      产品方案: 3,
+      体验设计: 2,
+      "Demo 开发": 1,
+      用户验证: 4,
+      "AI 协作": 4,
+      成果表达: 4,
+    };
+
+    const migrated = migrateState(legacy);
+
+    expect(migrated.schemaVersion).toBe(11);
+    expect(migrated.profile?.diagnosis.domainBaselines).toEqual({
+      product: 3,
+      design: 2,
+      build: 1,
+      quality: 1,
+      operate: 0,
+    });
+    expect(migrated.profile?.diagnosis.anchorDomain).toBe("product");
   });
 
   it("keeps milestone snapshots and restores without discarding the current state", () => {
@@ -115,7 +148,7 @@ describe("local data safety", () => {
       plan: defaultProjectPlan(),
     });
     createRecoverySnapshot(state, "关卡前安全点");
-    localStorage.setItem("stack-trail:v10", "{broken-json");
+    localStorage.setItem("stack-trail:v11", "{broken-json");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("recovery");
@@ -129,17 +162,17 @@ describe("local data safety", () => {
     vi.stubGlobal("localStorage", storage);
     const state = createInitialState();
     addProfile(state);
-    storage.failedWrites.add("stack-trail:v10");
+    storage.failedWrites.add("stack-trail:v11");
 
     expect(() => saveState(state)).toThrow("Storage quota exceeded");
-    expect(storage.getItem("stack-trail:v10")).toBeNull();
-    expect(JSON.parse(storage.getItem("stack-trail:v10:pending")!).profile.name).toBe("恢复测试者");
+    expect(storage.getItem("stack-trail:v11")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v11:pending")!).profile.name).toBe("恢复测试者");
 
     storage.failedWrites.clear();
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("pending");
     expect(loaded.state.profile?.name).toBe("恢复测试者");
-    expect(storage.getItem("stack-trail:v10:pending")).toBeNull();
+    expect(storage.getItem("stack-trail:v11:pending")).toBeNull();
   });
 
   it("opens with in-memory recovered data when promotion remains blocked", () => {
@@ -147,20 +180,20 @@ describe("local data safety", () => {
     vi.stubGlobal("localStorage", storage);
     const state = createInitialState();
     addProfile(state);
-    storage.setItem("stack-trail:v10:pending", JSON.stringify(state));
-    storage.failedWrites.add("stack-trail:v10");
+    storage.setItem("stack-trail:v11:pending", JSON.stringify(state));
+    storage.failedWrites.add("stack-trail:v11");
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("pending");
     expect(loaded.state.profile?.name).toBe("恢复测试者");
     expect(loaded.notice).toContain("内存中恢复");
     expect(loaded.notice).toContain("立即导出备份");
-    expect(storage.getItem("stack-trail:v10:pending")).not.toBeNull();
+    expect(storage.getItem("stack-trail:v11:pending")).not.toBeNull();
   });
 
   it("keeps the app usable when the browser denies storage reads", () => {
     const storage = new FaultStorage();
-    storage.failedReads.add("stack-trail:v10");
+    storage.failedReads.add("stack-trail:v11");
     vi.stubGlobal("localStorage", storage);
 
     const loaded = loadStateWithReport();
@@ -185,11 +218,11 @@ describe("local data safety", () => {
     addProfile(current);
     current.profile!.name = "当前版本";
     saveState(current);
-    storage.failedWrites.add("stack-trail:v10");
+    storage.failedWrites.add("stack-trail:v11");
 
     expect(() => restoreRecoverySnapshot(snapshot.id)).toThrow("Storage quota exceeded");
-    expect(storage.getItem("stack-trail:v10:pending")).toBeNull();
-    expect(JSON.parse(storage.getItem("stack-trail:v10")!).profile.name).toBe("当前版本");
+    expect(storage.getItem("stack-trail:v11:pending")).toBeNull();
+    expect(JSON.parse(storage.getItem("stack-trail:v11")!).profile.name).toBe("当前版本");
   });
 
   it("previews and migrates a backup before replacing current data", async () => {
@@ -204,12 +237,12 @@ describe("local data safety", () => {
     } as File;
 
     const preview = await previewBackup(file);
-    expect(preview.state.schemaVersion).toBe(10);
+    expect(preview.state.schemaVersion).toBe(11);
     expect(preview.sourceSchemaVersion).toBe(3);
     expect(preview.warnings[0]).toContain("迁移");
   });
 
-  it("migrates the previous v9 key into schema v10 career release state", () => {
+  it("migrates the previous v9 key into schema v11 capability growth state", () => {
     const legacy = createInitialState() as unknown as Record<string, unknown>;
     legacy.schemaVersion = 9;
     addProfile(legacy as unknown as ReturnType<typeof createInitialState>);
@@ -226,11 +259,11 @@ describe("local data safety", () => {
     const loaded = loadStateWithReport();
 
     expect(loaded.source).toBe("legacy");
-    expect(loaded.state.schemaVersion).toBe(10);
+    expect(loaded.state.schemaVersion).toBe(11);
     expect(loaded.state.project?.careerTarget.roleTitle).toBe("产品经理");
     expect(loaded.state.project?.careerTarget.roleFocus).toEqual(["全链路交付"]);
     expect(loaded.state.project?.defensePractices).toEqual([]);
-    expect(localStorage.getItem("stack-trail:v10")).not.toBeNull();
+    expect(localStorage.getItem("stack-trail:v11")).not.toBeNull();
   });
 
   it("discloses reference repairs during backup preview", async () => {
@@ -303,7 +336,7 @@ describe("local data safety", () => {
     source.project.gates.release.passedAt = "2026-07-26T00:00:00.000Z";
     source.project.status = "completed";
     source.project.published = true;
-    localStorage.setItem("stack-trail:v10", JSON.stringify(source));
+    localStorage.setItem("stack-trail:v11", JSON.stringify(source));
 
     const loaded = loadStateWithReport();
     expect(loaded.source).toBe("current");
@@ -317,10 +350,10 @@ describe("local data safety", () => {
   it("rejects invalid JSON without changing the current store", async () => {
     const state = createInitialState();
     saveState(state);
-    const before = localStorage.getItem("stack-trail:v10");
+    const before = localStorage.getItem("stack-trail:v11");
     const file = { name: "not-backup.json", size: 8, text: async () => "not-json" } as File;
 
     await expect(previewBackup(file)).rejects.toThrow("未修改当前数据");
-    expect(localStorage.getItem("stack-trail:v10")).toBe(before);
+    expect(localStorage.getItem("stack-trail:v11")).toBe(before);
   });
 });

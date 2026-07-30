@@ -11,6 +11,7 @@ import { BackupCenter } from "./features/backup/BackupCenter";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { OutcomeTracker } from "./features/outcomes/OutcomeTracker";
 import { CareerRelease } from "./features/career/CareerRelease";
+import { AbilityMap } from "./features/ability/AbilityMap";
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -53,16 +54,28 @@ describe("accessible product shell", () => {
 
   it("keeps onboarding controls named, grouped and keyboard operable", async () => {
     const user = userEvent.setup();
-    const view = render(<Onboarding onComplete={vi.fn()} />);
+    const onComplete = vi.fn();
+    const view = render(<Onboarding onComplete={onComplete} />);
     await expectNoStructuralViolations(view.container);
 
     await user.type(screen.getByRole("textbox", { name: "我该怎么称呼你？" }), "键盘验收者");
     await user.click(screen.getByRole("button", { name: "建立能力基线" }));
-    const level = screen.getByRole("button", { name: "问题发现 L2" });
+    const level = screen.getByRole("button", { name: "产品判断 D2" });
     await user.click(level);
+    await user.click(screen.getByRole("radio", { name: "构建开发作为锚点长板" }));
 
     expect(level.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("group", { name: "问题发现自评等级" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "产品判断起点假设" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "确认起点与锚点" }));
+    await user.click(screen.getByRole("checkbox", { name: /我理解“阶段”只表示/ }));
+    await user.click(screen.getByRole("button", { name: "进入路线" }));
+
+    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
+      diagnosis: expect.objectContaining({
+        domainBaselines: expect.objectContaining({ product: 2 }),
+        anchorDomain: "build",
+      }),
+    }));
   });
 
   it("traps focus in data recovery, closes with Escape and has no structural axe violations", async () => {
@@ -107,10 +120,12 @@ describe("accessible product shell", () => {
         goal: "完成独立项目",
         weeklyHours: "8",
         scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+        domainBaselines: { product: 1, design: 1, build: 1, quality: 1, operate: 1 },
+        anchorDomain: "product",
         completedAt: "2026-07-26T00:00:00.000Z",
       },
     };
-    storage.setItem("stack-trail:v10", JSON.stringify(state));
+    storage.setItem("stack-trail:v11", JSON.stringify(state));
     storage.denyWrites = true;
     vi.stubGlobal("localStorage", storage);
     vi.stubGlobal("scrollTo", vi.fn());
@@ -138,6 +153,36 @@ describe("accessible product shell", () => {
     expect(screen.getByRole("spinbutton", { name: "基线数值" })).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "目标数值" })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "基线测量说明" })).toBeTruthy();
+  });
+
+  it("explains the fullstack stage and exposes a direct growth action without a second grade", async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    const state = createInitialState();
+    state.profile = {
+      name: "成长地图验收者",
+      responsibilityAccepted: true,
+      diagnosis: {
+        careerStage: "产品经理",
+        goal: "形成全栈闭环",
+        weeklyHours: "6–8 小时",
+        scores: Object.fromEntries(abilityDimensions.map((dimension) => [dimension, 1])) as Record<(typeof abilityDimensions)[number], number>,
+        domainBaselines: { product: 2, design: 1, build: 1, quality: 0, operate: 0 },
+        anchorDomain: "product",
+        completedAt: "2026-07-31T00:00:00.000Z",
+      },
+    };
+
+    const view = render(<AbilityMap state={state} onNavigate={onNavigate} />);
+    await expectNoStructuralViolations(view.container);
+
+    expect(screen.getByRole("heading", { name: "能力成长地图" })).toBeTruthy();
+    expect(screen.getAllByText("L0").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("article", { name: /能力域/ })).toHaveLength(5);
+    expect(screen.queryByText("问题发现")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "去执行：建立第一条真实问题证据" }));
+    expect(onNavigate).toHaveBeenCalledWith("home");
   });
 
   it("keeps the career release workflow named, grouped and structurally accessible", async () => {

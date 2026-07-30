@@ -146,6 +146,6 @@ describe("v0.11–v0.13 continuous user journey", () => {
     const migrated = migrateState(JSON.parse(JSON.stringify(state)));
     const migratedTwice = migrateState(JSON.parse(JSON.stringify(migrated)));
     expect(migratedTwice).toEqual(migrated);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
   });
 });

@@ -1,14 +1,18 @@
 import {
+  abilityDimensions,
   createInitialState,
   createProject,
   defaultCommercializationSignals,
   defaultProjectPlan,
   emptySubmission,
+  fullstackDomainIds,
   gateOrder,
   getLocalDateInputValue,
   getTaskCompletion,
   invalidateGateAndDownstream,
   type AppState,
+  type DomainBaselineLevel,
+  type FullstackDomainId,
   type GateId,
   type MainProject,
   type ProjectPlan,
@@ -16,10 +20,11 @@ import {
 } from "./domain";
 import { downloadTextFile } from "./download";
 
-const STORAGE_KEY = "stack-trail:v10";
-const TEMP_STORAGE_KEY = "stack-trail:v10:pending";
+const STORAGE_KEY = "stack-trail:v11";
+const TEMP_STORAGE_KEY = "stack-trail:v11:pending";
 const RECOVERY_STORAGE_KEY = "stack-trail:recovery:v1";
 const CORRUPT_STORAGE_KEY = "stack-trail:corrupt:last";
+const V10_STORAGE_KEY = "stack-trail:v10";
 const V9_STORAGE_KEY = "stack-trail:v9";
 const V8_STORAGE_KEY = "stack-trail:v8";
 const V7_STORAGE_KEY = "stack-trail:v7";
@@ -81,6 +86,48 @@ function asString(value: unknown, fallback = ""): string {
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asDomainBaseline(value: unknown): DomainBaselineLevel {
+  return Math.max(0, Math.min(3, Math.round(asNumber(value, 0)))) as DomainBaselineLevel;
+}
+
+function normalizeProfile(value: unknown): AppState["profile"] {
+  if (!isRecord(value)) return null;
+  const diagnosis = isRecord(value.diagnosis) ? value.diagnosis : {};
+  const rawScores = isRecord(diagnosis.scores) ? diagnosis.scores : {};
+  const scores = Object.fromEntries(
+    abilityDimensions.map((ability) => [ability, Math.max(0, Math.min(4, Math.round(asNumber(rawScores[ability], 0))))]),
+  ) as NonNullable<AppState["profile"]>["diagnosis"]["scores"];
+  const rawBaselines = isRecord(diagnosis.domainBaselines) ? diagnosis.domainBaselines : null;
+  const derived: Record<FullstackDomainId, DomainBaselineLevel> = {
+    product: asDomainBaseline(Math.min(scores["问题发现"], scores["产品方案"])),
+    design: asDomainBaseline(scores["体验设计"]),
+    build: asDomainBaseline(scores["Demo 开发"]),
+    quality: asDomainBaseline(Math.min(scores["Demo 开发"], scores["用户验证"])),
+    operate: 0,
+  };
+  const domainBaselines = Object.fromEntries(
+    fullstackDomainIds.map((domain) => [domain, rawBaselines ? asDomainBaseline(rawBaselines[domain]) : derived[domain]]),
+  ) as Record<FullstackDomainId, DomainBaselineLevel>;
+  const preferredAnchor = typeof diagnosis.anchorDomain === "string" &&
+    fullstackDomainIds.includes(diagnosis.anchorDomain as FullstackDomainId)
+    ? diagnosis.anchorDomain as FullstackDomainId
+    : [...fullstackDomainIds].sort((a, b) => domainBaselines[b] - domainBaselines[a])[0];
+
+  return {
+    name: asString(value.name),
+    responsibilityAccepted: value.responsibilityAccepted === true,
+    diagnosis: {
+      careerStage: asString(diagnosis.careerStage),
+      goal: asString(diagnosis.goal),
+      weeklyHours: asString(diagnosis.weeklyHours),
+      scores,
+      domainBaselines,
+      anchorDomain: preferredAnchor,
+      completedAt: asString(diagnosis.completedAt),
+    },
+  };
 }
 
 export function summarizeState(state: AppState): StateSummary {
@@ -883,7 +930,7 @@ function normalizeProject(value: unknown): MainProject | null {
 
 function migrateV2(raw: UnknownRecord): AppState {
   const state = createInitialState();
-  state.profile = isRecord(raw.profile) ? (raw.profile as unknown as AppState["profile"]) : null;
+  state.profile = normalizeProfile(raw.profile);
   const rawWarmup = Array.isArray(raw.warmup) ? raw.warmup : [];
   state.warmup = rawWarmup.length
     ? state.warmup.map((fallback, index) => {
@@ -911,7 +958,7 @@ function migrateV2(raw: UnknownRecord): AppState {
 
 function migrateV1(raw: UnknownRecord): AppState {
   const state = createInitialState();
-  state.profile = isRecord(raw.profile) ? (raw.profile as unknown as AppState["profile"]) : null;
+  state.profile = normalizeProfile(raw.profile);
 
   if (Array.isArray(raw.warmup)) {
     const legacyWarmup = raw.warmup;
@@ -977,6 +1024,7 @@ function migrateV1(raw: UnknownRecord): AppState {
 
 export function migrateState(value: unknown): AppState {
   if (!isRecord(value)) throw new Error("备份内容不是有效对象");
+  if (value.schemaVersion === 11 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 10 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 9 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 8 && Array.isArray(value.warmup)) return migrateV2(value);
@@ -987,7 +1035,7 @@ export function migrateState(value: unknown): AppState {
   if (value.schemaVersion === 3 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 2 && Array.isArray(value.warmup)) return migrateV2(value);
   if (value.schemaVersion === 1 && Array.isArray(value.warmup)) return migrateV1(value);
-  throw new Error("不是有效的 Stack Trail v1–v10 备份");
+  throw new Error("不是有效的 Stack Trail v1–v11 备份");
 }
 
 function tryMigrateSerialized(data: string | null): AppState | null {
@@ -1135,7 +1183,7 @@ export function loadStateWithReport(): LoadStateResult {
     };
   }
 
-  const legacyKeys = [V9_STORAGE_KEY, V8_STORAGE_KEY, V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
+  const legacyKeys = [V10_STORAGE_KEY, V9_STORAGE_KEY, V8_STORAGE_KEY, V7_STORAGE_KEY, V6_STORAGE_KEY, V5_STORAGE_KEY, V4_STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY];
   for (const key of legacyKeys) {
     let legacyRaw: string | null = null;
     try {

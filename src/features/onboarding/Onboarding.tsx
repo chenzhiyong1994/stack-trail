@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { ArrowRight, Check, Compass, Mountain, Save } from "lucide-react";
-import { abilityDimensions, type AbilityDimension, type AppState } from "../../domain";
+import {
+  fullstackDomainIds,
+  fullstackDomainLabels,
+  type AbilityDimension,
+  type AppState,
+  type DomainBaselineLevel,
+  type FullstackDomainId,
+} from "../../domain";
 
 export function Onboarding({ onComplete }: { onComplete: (profile: AppState["profile"]) => void }) {
   const [step, setStep] = useState(0);
@@ -9,12 +16,22 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
   const [goal, setGoal] = useState("独立完成一个可运行产品");
   const [weeklyHours, setWeeklyHours] = useState("6–8 小时");
   const [accepted, setAccepted] = useState(false);
-  const [scores, setScores] = useState<Record<AbilityDimension, number>>(
-    Object.fromEntries(abilityDimensions.map((item) => [item, 1])) as Record<AbilityDimension, number>,
+  const [domainBaselines, setDomainBaselines] = useState<Record<FullstackDomainId, DomainBaselineLevel>>(
+    Object.fromEntries(fullstackDomainIds.map((item) => [item, 1])) as Record<FullstackDomainId, DomainBaselineLevel>,
   );
+  const [anchorDomain, setAnchorDomain] = useState<FullstackDomainId>("product");
 
   const finish = () => {
     if (!name.trim() || !accepted) return;
+    const scores: Record<AbilityDimension, number> = {
+      问题发现: domainBaselines.product,
+      产品方案: domainBaselines.product,
+      体验设计: domainBaselines.design,
+      "Demo 开发": domainBaselines.build,
+      用户验证: domainBaselines.quality,
+      "AI 协作": 0,
+      成果表达: domainBaselines.operate,
+    };
     onComplete({
       name: name.trim(),
       responsibilityAccepted: accepted,
@@ -23,6 +40,8 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
         goal,
         weeklyHours,
         scores,
+        domainBaselines,
+        anchorDomain,
         completedAt: new Date().toISOString(),
       },
     });
@@ -96,32 +115,47 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
 
         {step === 1 ? (
           <div className="form-step">
-            <span className="eyebrow">轻量能力诊断</span>
-            <h2>你目前能独立做到哪一步？</h2>
-            <p className="muted">这不是分数，只是起点假设。L0 不了解，L4 能稳定迁移。</p>
+            <span className="eyebrow">五域起点与锚点</span>
+            <h2>先标记起点，不给自己定级。</h2>
+            <p className="muted">D0 尚不了解 · D1 可在支持下协作 · D2 可独立判断 · D3 可处理复杂问题并引领他人。起点只用于调整训练，不会升级你的阶段。</p>
             <div className="diagnosis-grid">
-              {abilityDimensions.map((dimension) => (
-                <div className="diagnosis-row" key={dimension}>
-                  <span>{dimension}</span>
-                  <div className="level-picker" role="group" aria-label={`${dimension}自评等级`}>
-                    {[0, 1, 2, 3, 4].map((level) => (
+              {fullstackDomainIds.map((domain) => {
+                const label = fullstackDomainLabels[domain];
+                return (
+                <div className={`diagnosis-row domain-diagnosis-row ${anchorDomain === domain ? "anchor-selected" : ""}`} key={domain}>
+                  <div className="diagnosis-domain-name">
+                    <span>{label}</span>
+                    <label className="anchor-choice">
+                      <input
+                        type="radio"
+                        name="anchor-domain"
+                        checked={anchorDomain === domain}
+                        onChange={() => setAnchorDomain(domain)}
+                        aria-label={`${label}作为锚点长板`}
+                      />
+                      <span>锚点长板</span>
+                    </label>
+                  </div>
+                  <div className="level-picker" role="group" aria-label={`${label}起点假设`}>
+                    {([0, 1, 2, 3] as DomainBaselineLevel[]).map((level) => (
                       <button
-                        className={scores[dimension] === level ? "selected" : ""}
-                        onClick={() => setScores((current) => ({ ...current, [dimension]: level }))}
+                        className={domainBaselines[domain] === level ? "selected" : ""}
+                        onClick={() => setDomainBaselines((current) => ({ ...current, [domain]: level }))}
                         key={level}
-                        aria-label={`${dimension} L${level}`}
-                        aria-pressed={scores[dimension] === level}
+                        aria-label={`${label} D${level}`}
+                        aria-pressed={domainBaselines[domain] === level}
                       >
-                        L{level}
+                        D{level}
                       </button>
                     ))}
                   </div>
                 </div>
-              ))}
+              )})}
             </div>
+            <div className="anchor-explainer"><Compass size={16} /><p><strong>锚点不是最高分。</strong>它是你准备持续深化、并用复杂取舍建立专业身份的领域；其他四域仍需跨过最低协作线。</p></div>
             <div className="button-row">
               <button className="ghost" onClick={() => setStep(0)}>返回</button>
-              <button className="primary" onClick={() => setStep(2)}>确认基线 <ArrowRight size={18} /></button>
+              <button className="primary" onClick={() => setStep(2)}>确认起点与锚点 <ArrowRight size={18} /></button>
             </div>
           </div>
         ) : null}
@@ -137,7 +171,7 @@ export function Onboarding({ onComplete }: { onComplete: (profile: AppState["pro
             </div>
             <label className="check-line">
                 <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} required />
-              <span>我理解“通过”只表示当前证据达到最低标准，不代表专家认证。</span>
+              <span>我理解“阶段”只表示当前证据达到对应标准，不代表专家认证，也不会由自评或 AI 自动抬升。</span>
             </label>
             <div className="button-row">
               <button className="ghost" onClick={() => setStep(1)}>返回</button>

@@ -9,6 +9,18 @@ export const abilityDimensions = [
 ] as const;
 
 export type AbilityDimension = (typeof abilityDimensions)[number];
+export const fullstackDomainIds = ["product", "design", "build", "quality", "operate"] as const;
+export type FullstackDomainId = (typeof fullstackDomainIds)[number];
+export type DomainBaselineLevel = 0 | 1 | 2 | 3;
+
+export const fullstackDomainLabels: Record<FullstackDomainId, string> = {
+  product: "产品判断",
+  design: "体验设计",
+  build: "构建开发",
+  quality: "质量验证",
+  operate: "发布运营",
+};
+
 export type GateId = "topic" | "solution" | "demo" | "release";
 export type ViewId = "home" | "warmup" | "project" | "launch" | "evidence" | "ability" | "portfolio" | "career" | "tuning";
 export type ReviewStatus = "pending" | "pass" | "revise";
@@ -34,6 +46,8 @@ export interface Diagnosis {
   goal: string;
   weeklyHours: string;
   scores: Record<AbilityDimension, number>;
+  domainBaselines: Record<FullstackDomainId, DomainBaselineLevel>;
+  anchorDomain: FullstackDomainId;
   completedAt: string;
 }
 
@@ -448,7 +462,7 @@ export interface TuningIssue {
 }
 
 export interface AppState {
-  schemaVersion: 10;
+  schemaVersion: 11;
   profile: Profile | null;
   warmup: WarmupDay[];
   project: MainProject | null;
@@ -695,7 +709,7 @@ export function createProject(input: CreateProjectInput): MainProject {
 
 export function createInitialState(): AppState {
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     profile: null,
     warmup: [
       {
@@ -1049,7 +1063,7 @@ export function getNextAction(state: AppState): { label: string; detail: string;
   if (!state.project.careerTarget.jobDescription.trim()) {
     return { label: "生成求职发布包", detail: "按目标岗位重组项目叙事、简历条目和答辩证据。", view: "career" };
   }
-  return { label: "完成项目复盘", detail: "总结能力变化并规划下一项目。", view: "ability" };
+  return { label: "查看能力阶段与成长计划", detail: "用五域证据找到当前断点、锚点和下一场景。", view: "ability" };
 }
 
 export function completeTask(
