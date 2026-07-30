@@ -131,7 +131,7 @@ npm run check
 
 ## 专题知识
 
-- [Vibe Coding 时代全栈型角色技术标准](docs/vibe-coding-fullstack-technical-standard.md)：分析 Coding Agent 带来的 TL→EM 角色迁移，定义非程序员全栈型产品构建者需要具备的技术掌控力；当前为任务与 Rubric 校准材料，不自动改变现有通关规则。
+- [非技术背景全栈型产品构建者 Vibe Coding 实践规范](docs/nontechnical-vibe-coding-practice-standard.md)：定义非技术背景角色的技术掌控边界、标准工作流、风险分级和能力证据；当前用于任务与 Rubric 校准，不自动改变现有通关规则。
 
 ## 技术结构
 
