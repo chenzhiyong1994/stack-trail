@@ -132,6 +132,7 @@ npm run check
 ## 专题知识
 
 - [非技术背景全栈型角色技术能力边界](docs/nontechnical-fullstack-technical-capability-boundary.md)：定义用户必须拥有、需要理解、可以委托和必须升级的技术责任，并用真实项目判断表现而非工程操作清单评价能力；当前用于任务与 Rubric 校准，不自动改变现有通关规则。
+- [新时代全栈型角色能力模型](docs/fullstack-role-capability-model.md)：以端到端闭环、产品/设计/构建/质量/运营五域、共同脊柱和锚点长板定义初中高级能力，为个人成长和学习工具设计提供长期框架；当前为 v1.0-beta 候选模型，不自动替换现有七维能力 Schema。
 
 ## 技术结构
 

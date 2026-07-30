@@ -557,6 +557,7 @@ Vibe Coding 降低了实现门槛，但没有消除技术风险和结果责任�
 
 ## 相关材料
 
+- [新时代全栈型角色能力模型](fullstack-role-capability-model.md)
 - [产品框架](product-framework.md)
 - [开发交接说明](development-handoff.md)
 - [长程开发路线](development-roadmap.md)
