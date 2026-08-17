@@ -45,7 +45,7 @@ const secretPatterns = [
 ];
 
 const personalPathPatterns = [
-  ["Windows 用户绝对路径", /[A-Z]:\\Users\\[^\\\s"']+/gi],
+  ["Windows 绝对路径", /\b[A-Z]:\\[^<>\r\n"']+/gi],
   ["macOS 用户绝对路径", /\/Users\/[^/\s"']+/g],
   ["Linux 用户绝对路径", /\/home\/[^/\s"']+/g],
 ];
