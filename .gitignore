@@ -1,8 +1,12 @@
 node_modules/
 dist/
+coverage/
 bundle-stats.json
 .tsbuild/
 *.tsbuildinfo
 .env
+.env.*
+!.env.example
+*.local
 *.log
 .DS_Store

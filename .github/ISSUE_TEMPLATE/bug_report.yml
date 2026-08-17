@@ -1,0 +1,57 @@
+name: Bug 报告
+description: 报告可复现的产品、状态、迁移或界面问题
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请只使用合成或已脱敏数据；安全问题请按 SECURITY.md 私密报告。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 发生了什么？它阻断了哪一步？
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 最小复现步骤
+      placeholder: |
+        1. 打开……
+        2. 选择……
+        3. 看到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: 浏览器、Node.js 版本、Stack Trail 版本；不要填写个人路径。
+      placeholder: Chrome 140 / Node.js 22 / Stack Trail 0.14.0
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: AI 模式
+      options:
+        - 未配置模型（静态陪练）
+        - 已配置模型
+        - 与问题无关
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已删除真实姓名、联系方式、公司/客户信息、访谈原文、API Key 和本地绝对路径。
+          required: true

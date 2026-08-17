@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全与隐私问题
+    url: https://github.com/chenzhiyong1994/stack-trail/security/advisories/new
+    about: 请使用 GitHub Private Vulnerability Reporting，不要公开披露敏感信息。

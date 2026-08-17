@@ -2,15 +2,36 @@
   "name": "stack-trail",
   "private": true,
   "version": "0.14.0",
+  "description": "A local-first, evidence-driven AI-assisted practice trail for building and explaining real products.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenzhiyong1994/stack-trail.git"
+  },
+  "homepage": "https://github.com/chenzhiyong1994/stack-trail#readme",
+  "bugs": {
+    "url": "https://github.com/chenzhiyong1994/stack-trail/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "ai-product-management",
+    "evidence-driven",
+    "local-first",
+    "portfolio",
+    "product-building"
+  ],
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite\" \"tsx watch server/index.ts\"",
     "analyze": "node scripts/analyze-bundle.mjs",
     "build": "tsc -b && vite build",
     "check:bundle": "node scripts/check-bundle.mjs",
+    "check:public": "node scripts/check-public-release.mjs",
     "start": "tsx server/index.ts",
     "test": "vitest run --exclude .tsbuild/**",
-    "check": "npm run test && npm run build && npm run check:bundle"
+    "check": "npm run check:public && npm run test && npm run build && npm run check:bundle"
   },
   "dependencies": {
     "express": "^5.1.0",
